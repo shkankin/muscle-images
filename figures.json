@@ -5539,6 +5539,7 @@
   ],
   "img": {},
   "cls": {
+   "Salmon": "B",
    "Green": "A",
    "Dark Blue": "B",
    "Light Blue": "B",
@@ -6194,8 +6195,7 @@
    "Salmon",
    "Dark Blue",
    "Neon Orange",
-   "Magenta",
-   "Light Blue"
+   "Magenta"
   ],
   "img": {
    "lb": "jpg"
@@ -6206,7 +6206,6 @@
    "Salmon": "B",
    "Neon Orange": "B",
    "Purple": "C",
-   "Light Blue": "C",
    "Dark Blue": "C",
    "Flesh": "C"
   },
