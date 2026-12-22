@@ -354,6 +354,7 @@
           aspect-ratio: 1/1; display: grid; place-items: center; overflow: hidden; }
   .dbody .hero img { width: 100%; height: 100%; object-fit: contain; }
   .dbody .hero.nophoto::before { content: 'No photo of this one yet'; color: #D8C2D2; font-weight: 600; font-size: 15px; }
+  .dbody .hero.sim .heroname::after { content: ' \00b7  simulated color'; font-weight: 500; }
   .film button[hidden] { display: none; }
   .heroname { position: absolute; right: 8px; bottom: 8px; padding: 3px 9px; border-radius: 99px;
               background: rgba(0,0,0,.7); border: 1px solid var(--line); font-size: 12px; font-weight: 700; }

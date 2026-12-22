@@ -5,7 +5,7 @@
 // APP_VERSION must match VERSION in sw.js — the SW cache name drives the
 // update prompt, so they are bumped together every release.
 // ════════════════════════════════════════════════════════════════════
-const APP_VERSION='4.1';
+const APP_VERSION='4.2';
 const REPO='shkankin/muscle-images';
 const RAW='https://raw.githubusercontent.com/'+REPO+'/main';
 const IMG=RAW+'/images';
@@ -632,7 +632,7 @@ function syncDetail(){
     // A previous shot may have 404'd and been hidden by the fallback
     // listener; clear that state or the slot stays blank for a good image.
     img.dataset.upper=''; delete img.dataset.tried; img.style.display='';
-    img.parentNode.classList.remove('nophoto');
+    img.parentNode.classList.remove('nophoto','sim');
     img.setAttribute('src',shot.url); img.alt=dispName(f);
   }
   const hn=d.querySelector('.heroname'); if(hn) hn.textContent=shot.label;
@@ -1246,6 +1246,9 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden) ref
 //   chain → poster cell, list thumb: .webp → .png → 'ft' photo → keshi ghost
 //   hide  → drop the image out of the layout (the detail hero says "No photo yet")
 //   drop  → remove the whole filmstrip button; an empty frame helps nobody
+// Before hide or drop, a color with no photo tries its _sim picture: the flesh
+// photo recolored by scripts/make-simulated.js. Asking for the real one first
+// means a new photo takes over the moment it is uploaded.
 // A few files in the repo use an uppercase .JPG, so every mode retries
 // that once before giving up — GitHub Pages is case-sensitive.
 document.addEventListener('error',function(e){
@@ -1256,6 +1259,8 @@ document.addEventListener('error',function(e){
   }
   const mode=t.dataset.fallback;
   if(/f_poster\.webp$/.test(t.src)){ t.src=t.src.replace(/\.webp$/,'.png'); return; }
+  const sim=(mode==='hide'||mode==='drop')&&t.src.match(/(MUSCLEFigure\d{3}(?:db|lb|r|g|o|s|p|m)t)\.JPG$/);
+  if(sim){ t.src=IMG+'/'+sim[1]+'_sim.webp'; return; }
   if(mode==='chain'){
     if(!t.dataset.tried){
       t.dataset.tried='1'; t.dataset.upper='';
@@ -1272,6 +1277,15 @@ document.addEventListener('error',function(e){
     return;
   }
   if(mode==='drop'){ const b=t.closest('button'); if(b) b.hidden=true; return; }
+},true);
+
+// People buy from these pictures, so a stand-in always says that it is one.
+document.addEventListener('load',function(e){
+  const t=e.target;
+  if(t.tagName!=='IMG'||!t.parentNode.classList.contains('hero')) return;
+  const sim=/_sim\.webp$/.test(t.src);
+  t.parentNode.classList.toggle('sim',sim);
+  t.alt=t.alt.replace(/ \(simulated color\)$/,'')+(sim?' (simulated color)':'');
 },true);
 
 // ── service worker ────────────────────────────────────────────────

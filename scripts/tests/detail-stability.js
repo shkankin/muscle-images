@@ -58,7 +58,9 @@ const openRow=async(pg,id)=>{
    // One shot is deliberately missing. The hero <img> is now reused across
    // shots instead of rebuilt, so the fallback listener's hide-on-404 has to
    // be undone when you move to a shot that does exist.
-   if(/MUSCLEFigure002pt\.(jpg|JPG)$/.test(u)) return rt.fulfill({status:404,body:''});
+   if(/MUSCLEFigure002pt(\.jpg|\.JPG|_sim\.webp)$/.test(u)) return rt.fulfill({status:404,body:''});
+   // Red has no photo either, but does have a recolored stand-in.
+   if(/MUSCLEFigure002rt\.(jpg|JPG)$/.test(u)) return rt.fulfill({status:404,body:''});
    return rt.fulfill({status:200,contentType:'image/png',body:PNG});});
  const pg=await ctx.newPage();const errs=[];pg.on('pageerror',e=>errs.push(e.message));
  await pg.goto(`http://localhost:${PORT}/`,{waitUntil:'domcontentloaded'});
@@ -162,6 +164,16 @@ const openRow=async(pg,id)=>{
      const back=await pg.locator('.hero img').evaluate(e=>({
        display:e.style.display,src:e.getAttribute('src'),w:e.getBoundingClientRect().width}));
      ok('hero comes back for the next good shot',back.display!=='none'&&back.w>50,JSON.stringify(back));
+     // ── a color with no photo shows its stand-in, and admits it ──
+     const said=()=>pg.locator('.hero').evaluate(e=>({sim:e.classList.contains('sim'),src:e.querySelector('img').src.split('/').pop(),
+       alt:e.querySelector('img').alt,tag:getComputedStyle(e.querySelector('.heroname'),'::after').content}));
+     await pg.locator('[data-shot="Red"]').click();await pg.waitForTimeout(600);
+     const red=await said();
+     ok('no photo: the stand-in is shown',red.src==='MUSCLEFigure002rt_sim.webp'&&await pg.locator('[data-shot="Red"]').isVisible(),JSON.stringify(red));
+     ok('and is labeled as simulated',red.sim&&/simulated/.test(red.tag)&&/simulated/.test(red.alt),JSON.stringify(red));
+     await pg.locator('[data-shot="Flesh"]').click();await pg.waitForTimeout(400);
+     const real=await said();
+     ok('a real photo is not',!real.sim&&!/simulated/.test(real.tag+real.alt),JSON.stringify(real));
      ok('and it is the shot you picked',/MUSCLEFigure002ft\.jpg$/.test(back.src),back.src);
    }
  }

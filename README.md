@@ -53,6 +53,8 @@ Do it today, even if you only own six. Then do it again in a month.
 
 - **Track every color, not just every figure.** Own Muscle Man in flesh and still
   hunting the purple? Log both. Nine colors, tracked one by one.
+- **See every color.** Where nobody has a photo yet, the app shows that figure
+  recolored to match the real plastic, and tells you it's simulated.
 - **Know what's rare.** Each color of each figure carries its own class: C for the
   most common, B for uncommon, A for the rarest.
 - **Take your want list with you.** Text it to a seller, or print it as a sheet with
@@ -92,7 +94,8 @@ collection, separate from Safari's.
 | Figures | **236**, all named: the 233 on the poster, plus #234–236 |
 | Figure and color combinations | **1,528** |
 | With a rarity class | 1,522 |
-| With a photo | 1,215 |
+| With a photo | 1,214 |
+| With a color-matched simulation until a photo turns up | 314 |
 | With a Japanese name | 145 |
 
 Gaps are left blank rather than guessed. Know something we don't?

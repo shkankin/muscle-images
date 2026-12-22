@@ -1,13 +1,13 @@
 # M.U.S.C.L.E. Collector — working notes
 
-**v4.1** · [musclemen.app](https://musclemen.app) · `shkankin/muscle-images`
+**v4.2** · [musclemen.app](https://musclemen.app) · `shkankin/muscle-images`
 
 A vanilla-JS PWA for tracking a M.U.S.C.L.E. collection — the 236 figures of the
 US Mattel release of Kinnikuman's Kinkeshi. **No framework, no build step, no
 bundler.** Edit the file, it's live. Free, non-commercial, no ads.
 
 Lives at the repo root as `CLAUDE.md` and loads automatically. Last checked
-against the code at v4.1 (December 2026). **This file is the working
+against the code at v4.2 (December 2026). **This file is the working
 reference; `README.md` is the public pitch**, led by *Share my poster*. Its pictures
 are in `docs/`, captured from the app with made-up collections. Retake them when
 the look changes, and recheck its catalog numbers when the data does.
@@ -113,6 +113,7 @@ poster.html           standalone printable poster
 images/               figure photos + app artwork (icon, wordmark, ring)
 docs/                 pictures used by README.md
 scripts/make-thumbs.js  makes the small .webp copies the app loads
+scripts/make-simulated.js  recolors flesh photos for colors with none
 scripts/tests/        8 Playwright suites — run before shipping
 ```
 
@@ -147,10 +148,10 @@ Install Playwright **outside the repo** and point `NODE_PATH` at its
 | `theme-and-icons.js` | 37 | icons, no pinned theme-color, contrast on the blue field, stats hero |
 | `scroll-and-highlight.js` | 19 | default view, detail contrast, body scroll lock, return highlight |
 | `ownership-modes.js` | 25 | OWN/WANT never flips on its own, scroll restore, filters, number search |
-| `detail-stability.js` | 34 | scroll survives tab/chip/shot taps, button placement, poster legibility |
+| `detail-stability.js` | 37 | scroll survives tab/chip/shot taps, button placement, poster legibility |
 | `safety-and-sharing.js` | 77 | import, tabs, failed saves, search, Back/Escape, hold-to-open, poster undo, desktop wall, sharing, offline, updates |
 
-**351 checks. All must pass before shipping.** Ports don't clash, so all eight
+**354 checks. All must pass before shipping.** Ports don't clash, so all eight
 can run at once — under 30 seconds on a desktop. If one fails that way, re-run
 it alone before believing it; the suites use fixed waits.
 
@@ -372,6 +373,7 @@ MUSCLEFigure###fbt.jpg        flesh back thumbnail
 MUSCLEFigure###f_poster.png   flesh front, background removed, on solid black
 MUSCLEFigure###f_poster.webp  the same at 300px — what the app actually loads
 MUSCLEFigure###<c>t.jpg       color variants: db lb r g o s p m
+MUSCLEFigure###<c>t_sim.webp  recolored stand-in, only where there is no photo
 ```
 
 The trailing `t` is the thumbnail. Some figures also have the larger file without
@@ -381,8 +383,8 @@ for them.
 | view | asks for | falls back to |
 |---|---|---|
 | Poster cell, list thumb, shared poster | `f_poster.webp` | `f_poster.png` → `ft.jpg` → keshi ghost |
-| Detail hero | per-color `t` file | "No photo of this one yet" |
-| Filmstrip | per-color `t` file | button removed |
+| Detail hero | per-color `t` file | `_sim.webp`, labeled → "No photo of this one yet" |
+| Filmstrip | per-color `t` file | `_sim.webp` → button removed |
 | Want-list sheet | `ft.jpg` | none |
 
 **The `.webp` copies are made, not drawn.** The PNGs average 160KB, so scrolling
@@ -392,6 +394,16 @@ saves all 236 for offline use. After replacing an `f_poster.png` by git, run
 `deploy.html` makes the copy itself. The wordmark, list logo and ring art have
 `.webp` copies too, loaded from this origin; after changing one, run the script
 and bump the version.
+
+**Simulated colors.** `scripts/make-simulated.js` recolors the flesh photo for each
+catalogued color with no photo. It learns how each plastic shades from the color
+photos shot on plain white (19 of them), so more of those make every stand-in
+better, above all Green, Salmon and Magenta with one each. The brick-wall photos
+are no use as references: different camera and light. Tested blind, stand-ins were
+2.9 (CIEDE2000) from the real photo; two real photos of one color are 3.8 apart.
+**Never drop the "simulated color" label** or save a stand-in under a real photo's
+name: people buy from these pictures. Re-run the script after adding photos or
+colors; the app prefers a real photo either way.
 
 **`og-image.jpg`** is the link preview people see when musclemen.app is shared:
 `docs/banner.jpg` at 1200×630. Keep it a JPEG under about 300KB, since some chat
@@ -515,8 +527,8 @@ overlays on top. Different models — port ideas, not code.
 | Class data (A/B/C) | 1,522 / 1,528 figure-color pairs |
 | Poster art (`f_poster.png`) | 236 / 236 |
 | Flesh-front thumbs (`ft.jpg`) | 236 / 236 |
-| Color photos | 313 catalogued colors have none yet, 238 of them in #3–46 |
-| Tests | 351 checks, 8 suites |
+| Color photos | 314 catalogued colors have none yet, 238 of them in #3–46. All have a labeled stand-in |
+| Tests | 354 checks, 8 suites |
 
 The owner is sourcing the remaining imagery personally; **don't go hunting for
 it** (see below).
@@ -531,8 +543,9 @@ it** (see below).
    matches figures with no class at all.
 3. **No complete full-size image tier** — only the thumbnails and poster PNGs
    cover the set.
-4. **`MUSCLEFigure206lbt.jpg` (Light Blue) shows a dark blue figure.**
-   Needs replacing; owner's call.
+4. **Does #206 Light Blue exist?** The catalog lists it (class C), but its group
+   photo shows only seven colors, without it, and both files once labeled Light
+   Blue were the dark blue figure. `206lb.jpg` still is; nothing loads it.
 
 ---
 
