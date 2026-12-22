@@ -177,7 +177,7 @@ let pass=0,fail=0;const ok=(n,c,x='')=>{c?pass++:fail++;console.log((c?'PASS ':'
    href:a.getAttribute('href'),target:a.getAttribute('target'),rel:a.getAttribute('rel')||''})));
  const want=['https://github.com/shkankin/muscle-images',
              'https://github.com/shkankin/muscle-images/issues/new',
-             'https://www.wingkongtoyexchange.com'];
+             'https://wingkongtoyexchange.com'];
  want.forEach(u=>ok('links to '+u.replace(/^https:\/\//,''),
    anchors.some(a=>a.href===u),anchors.map(a=>a.href).join(' | ')));
  ok('every outbound link opens in a new tab',

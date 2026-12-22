@@ -5,7 +5,7 @@
 // APP_VERSION must match VERSION in sw.js — the SW cache name drives the
 // update prompt, so they are bumped together every release.
 // ════════════════════════════════════════════════════════════════════
-const APP_VERSION='4.0';
+const APP_VERSION='4.1';
 const REPO='shkankin/muscle-images';
 const RAW='https://raw.githubusercontent.com/'+REPO+'/main';
 const IMG=RAW+'/images';
@@ -861,8 +861,8 @@ function openSettings(){
              'The app and every image live in this repo')
     +extLink('https://github.com/shkankin/muscle-images/issues/new','Report a bug',
              'Open an issue \u2014 a GitHub account is needed')
-    +extLink('https://www.wingkongtoyexchange.com','Wing Kong Toy Exchange',
-             'Buying and selling vintage toys')
+    +extLink('https://wingkongtoyexchange.com','Wing Kong Toy Exchange',
+             'Buying &amp; selling vintage toys')
     +'</div>'
     // Every block of prose sits together at the foot of the sheet, so the
     // things you can DO are all above the things you merely read.

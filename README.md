@@ -1,144 +1,130 @@
-# M.U.S.C.L.E. Collector
+<p align="center">
+  <a href="https://musclemen.app"><img src="docs/banner.jpg" alt="Fill your poster. Then show it off. M.U.S.C.L.E. Collector, free at musclemen.app"></a>
+</p>
 
-A collection tracker for the **236 M.U.S.C.L.E. figures** — the 1985–88 US Mattel
-release of Kinnikuman's *Kinkeshi* erasers. Track what you own, which **color
-variants** you have, and what's left to find. Works offline, installs as a PWA,
-no account needed.
+<h1 align="center">M.U.S.C.L.E. Collector</h1>
 
-Live at **https://musclemen.app**
+<p align="center">
+  <b>All 236 figures. Every color. One poster to fill.</b><br>
+  Free · No ads · No account · Works offline
+</p>
 
-Built as a free, non-commercial fan project. Same vanilla-JS PWA architecture as
-the sibling MOTU Collector app.
-
----
-
-## The theme
-
-M.U.S.C.L.E. comes from Kinnikuman's *intergalactic wrestling* premise, so the
-visual identity — "The Arena" — fuses the Japanese Kinkeshi heritage (sumi ink,
-washi paper, hinomaru red, 筋肉 kanji) with the wrestling world (a championship
-**title-belt completion meter**, ring-rope motifs, belt gold). Two themes:
-**Arena** (dark, default) and **Poster** (light, washi). Display type is Anton;
-UI type is Barlow Semi Condensed; both are self-hosted (no external font calls).
+<h3 align="center"><a href="https://musclemen.app">Start your poster at musclemen.app →</a></h3>
 
 ---
 
-## Deployment (GitHub Pages)
+In the 1980s you could send away for a poster of the M.U.S.C.L.E. figures, with a
+star beside each one to fill in as you caught it.
 
-This folder **is** the site — deploy its contents to the root of the Pages repo
-(`shkankin/muscle-images`, the same repo that holds the figure images).
+**This is that poster.** Only now it lives on your phone, knows which colors you
+have, comes with you to the toy show, and can be sent to anyone who doubts you.
 
-**Easiest: use the built-in deploy tool.** Open `deploy.html` (locally for the
-first push, or later at `musclemen.app/deploy.html`), paste a fine-grained GitHub
-token scoped to this repo with **Contents: read and write**, drop the
-`muscle-collector-v*.zip`, and hit commit. It writes one atomic commit via the
-Git Data API. Because it merges onto the existing tree, **deploying the app never
-deletes your `images/` figures.** It also handles the very first commit to an
-empty repo, and polls the Pages build so it can tell you when the site is live.
-There's a "Backup repo" button that downloads the whole repo as a zip.
+## Share my poster
 
-Manual alternative:
+**One tap turns your whole collection into a poster worth posting.**
 
-1. Push everything here to the repo root.
-2. `CNAME` sets the custom domain to `musclemen.app`. Point the domain's DNS at
-   GitHub Pages (A/AAAA or a `CNAME` record to the `github.io` host) and enable
-   **Enforce HTTPS** in the repo's Pages settings.
-3. `.nojekyll` is included so Pages serves the `fonts/` directory and every file
-   as-is (no Jekyll processing).
+| Day one | Getting serious | Caught them all |
+|:---:|:---:|:---:|
+| [![A shared poster with 24 of 236 figures found](docs/share-start.jpg)](docs/share-start.jpg) | [![A shared poster with 152 of 236 figures found](docs/share-most.jpg)](docs/share-most.jpg) | [![A finished poster with all 236 figures found](docs/share-full.jpg)](docs/share-full.jpg) |
+| 24 of 236 | 152 of 236 | **236 of 236** |
 
-Bump `APP_VERSION` in `js/state.js` **and** `VERSION` in `sw.js` together on each
-release — the service-worker cache name is keyed off it, which is what triggers
-the update-and-refresh flow on clients.
+<p align="center"><i>Sample collections, made with the app. Click one to see it full size.</i></p>
 
-### Figure images (separate repo)
+- **Laid out like the original.** Thirteen across, the first rows stepped around the
+  logo, with the glow, the green burst and that big wall of fire.
+- **Your figures light up.** Everything you own gets full color, a gold frame and a
+  gold star. Everything you don't stays in the shadows.
+- **It does the talking.** Your count is printed at the bottom, and other collectors
+  can see at a glance which figures you still need.
+- **Send it anywhere.** Share it straight to a chat, a group or your feed, or save the
+  picture. It's sharp enough for a 4×6 print.
+- **It's made on your phone.** Nothing is uploaded until you decide to share it.
 
-Images are **not** bundled — they load from the companion repo
-`github.com/shkankin/muscle-images` via raw.githubusercontent, so the growing
-image set is decoupled from app deploys. Name each file by its zero-padded
-catalog number:
+**How:** open **Stats** and tap **Share my poster**. That's the whole tutorial.
+
+Do it today, even if you only own six. Then do it again in a month.
+
+## Everything else it does
+
+| The poster | Every color | The details | Your stats |
+|:---:|:---:|:---:|:---:|
+| ![The poster screen, four figures across, with found figures framed in gold](docs/phone-poster.webp) | ![The list screen, with colored dots showing which versions of each figure exist](docs/phone-list.webp) | ![A figure's page with photos, names and color buttons](docs/phone-detail.webp) | ![The stats screen, showing percent complete and progress by color](docs/phone-stats.webp) |
+| Tap to fill the star. Hold for details. | See which colors exist and which you own. | Photos, original names and rarity class. | How far you've come, color by color. |
+
+- **Track every color, not just every figure.** Own Muscle Man in flesh and still
+  hunting the purple? Log both. Nine colors, tracked one by one.
+- **Know what's rare.** Each color of each figure carries its own class: C for the
+  most common, B for uncommon, A for the rarest.
+- **Take your want list with you.** Text it to a seller, or print it as a sheet with
+  pictures.
+- **Find anything fast.** Search by number (`80`), range (`1-34`), US name, original
+  name or Japanese name (`キン肉マン`), then filter by color and class.
+- **No signal? No problem.** After your first visit, the full poster, the catalog and
+  your collection all work offline.
+- **Your collection is yours.** It stays on your device. No sign-up, no tracking.
+
+### Big screen? Big poster.
+
+<p align="center"><img src="docs/desktop.webp" width="900" alt="The full poster on a computer, thirteen figures across with the first rows stepped around the logo"></p>
+
+On a computer you get the full sheet, 13 across, laid out like the original.
+
+## Put it on your phone
+
+It runs in the browser, so there's nothing to download from an app store. Add it to
+your home screen and it opens like any other app.
+
+- **iPhone:** open [musclemen.app](https://musclemen.app) in Safari, tap **Share**,
+  then **Add to Home Screen**.
+- **Android:** open it in Chrome, tap the **⋮** menu, then **Add to Home screen**.
+
+On iPhone, do this *before* you start logging. The home-screen app keeps its own
+collection, separate from Safari's.
+
+> **Back it up now and then.** Your collection is saved only on your device and
+> doesn't sync. **Stats → Back up** saves a copy, and you can load it on a new phone
+> from **Settings → Import collection**.
+
+## What's in the catalog
+
+| | |
+|---|---|
+| Figures | **236**, all named: the 233 on the poster, plus #234–236 |
+| Figure and color combinations | **1,527** |
+| With a rarity class | 1,522 |
+| With a photo | 1,214 |
+| With a Japanese name | 145 |
+
+Gaps are left blank rather than guessed. Know something we don't?
+[Open an issue](https://github.com/shkankin/muscle-images/issues/new).
+
+## Links
+
+- [Buy me a coffee](https://buymeacoffee.com/btring): keeps this free and ad-free
+- [Wing Kong Toy Exchange](https://wingkongtoyexchange.com): buying & selling vintage toys
+- [Report a bug](https://github.com/shkankin/muscle-images/issues/new)
+
+## For developers
+
+Plain HTML, CSS and JavaScript. No framework, no build step: edit a file and it's
+live. This repository holds the app, the catalog (`figures.json`) and every image,
+and is served by GitHub Pages.
 
 ```
-muscle-images/images/001.jpg
-muscle-images/images/002.jpg
-…
-muscle-images/images/236.jpg
+python -m http.server 8000
 ```
 
-Until an image exists, the figure shows the salmon **keshi silhouette**
-placeholder — a missing image is expected, not a broken state. (The image path
-is built in `js/state.js`; `IMG` is the base URL.)
-
-### The catalog
-
-`figures.json` ships with the app (so the set loads instantly and offline). To
-edit catalog data without redeploying the app, you can later host `figures.json`
-in the images repo and point `FIGS_URL` in `js/state.js` at it. The in-app editor
-(the pencil on any figure) already lets you fill in names, identities, and colors;
-those edits are saved locally per device for now.
-
----
-
-## What it tracks
-
-- **236 figures**, numbered #001–#236 (the collector/poster numbers). 233 appear
-  on the mail-away poster; #234 Muscleman, #235 Terri-Bull (both Wrestling Ring)
-  and #236 Satan Cross do not — the app flags these.
-- **11 colors**: Flesh, Dark Blue, Red, Purple, Magenta, Light Blue, Green,
-  Orange, Neon Orange, Salmon, and the rare **Grape** (Mega-Match board-game
-  exclusive). Ownership is tracked per figure *per color* — the collecting axis
-  unique to this line.
-- **Rarity** where documented (e.g. the rare Purple #153 "Claw", uncommon Satan
-  Cross). Most figures are common.
-- Per-copy notes: condition, which pack it came in.
-- A **want list**, plus completion stats and color-variant breakdowns.
-
-### About the catalog data
-
-Names are filled **only where verifiable** from documented community sources.
-The rest of the 236 slots exist (so every image has a home) but are left blank
-for you to fill via the editor — the app doesn't invent names. Roughly three
-dozen are pre-filled to start.
-
----
-
-## Project layout
-
-```
-index.html          app shell (CSP-hardened; no inline scripts)
-deploy.html         in-repo deploy tool (push a build zip → GitHub Pages)
-manifest.json       PWA manifest
-sw.js               service worker (offline cache + update signal)
-figures.json        the 236-figure catalog
-CNAME / .nojekyll   GitHub Pages domain + config
-css/
-  app.css           the full visual system ("The Arena") + both themes
-  fonts.css         @font-face for the self-hosted fonts
-fonts/              Anton + Barlow Semi Condensed (woff2)
-images/             app icons + social card (figure images live in the other repo)
-js/
-  state.js          constants, palette, themes, storage wrapper, S state
-  data.js           catalog load/cache, collection persistence, filtering, stats
-  idb-store.js      IndexedDB KV store (localStorage fallback)
-  render.js         state → DOM (all views)
-  handlers.js       data-action handlers
-  delegate.js       one document-level event dispatcher (CSP-safe)
-  app.js            boot / entry point
-scripts/            build + test tooling (not deployed)
-```
-
-### Dev / build scripts (require Node + Python; not part of the site)
-
-- `python3 scripts/build_catalog.py` — regenerate `figures.json`
-- `python3 scripts/make_icons.py` — regenerate the app icons
-- `node scripts/tests.js` — functional assertion suite (24 checks)
-- `node scripts/shoot.js` — screenshot the app across all views/themes
-- `node scripts/make_og.js` — rebuild the social card (`images/og-image.png`)
-
----
+Then open `http://localhost:8000`. The test suites and how to run them are in
+[`scripts/tests`](scripts/tests), and [`CLAUDE.md`](CLAUDE.md) has the full working
+notes: design rules, data model, shipping and known traps.
 
 ## Credits
 
-M.U.S.C.L.E. and Kinnikuman are trademarks of their respective owners (Mattel;
-Yudetamago / Shueisha). This is an unofficial, non-commercial fan tool. Catalog
-data is compiled from community references including musclefigures.com, Nathan's
-M.U.S.C.L.E. Blog, the University of M.U.S.C.L.E., and the Kinnikuman Wiki.
+Catalog data is based on the **Master Checklist** compiled by **Brian Bonanno**, with
+help from community references including musclefigures.com, Nathan's M.U.S.C.L.E. Blog
+and the Kinnikuman Wiki. Figure photography came from the **University of
+M.U.S.C.L.E.**, now defunct. Thank you to everyone who documented this line before the
+sites went dark.
+
+M.U.S.C.L.E. and Kinnikuman are trademarks of their respective owners. This is a free,
+non-commercial fan project, not affiliated with Mattel, Bandai, Yudetamago or Shueisha.

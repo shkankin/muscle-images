@@ -1,15 +1,16 @@
 # M.U.S.C.L.E. Collector — working notes
 
-**v4.0** · [musclemen.app](https://musclemen.app) · `shkankin/muscle-images`
+**v4.1** · [musclemen.app](https://musclemen.app) · `shkankin/muscle-images`
 
 A vanilla-JS PWA for tracking a M.U.S.C.L.E. collection — the 236 figures of the
 US Mattel release of Kinnikuman's Kinkeshi. **No framework, no build step, no
 bundler.** Edit the file, it's live. Free, non-commercial, no ads.
 
 Lives at the repo root as `CLAUDE.md` and loads automatically. Last checked
-against the code at v4.0 (December 2026). **This file is the current reference;
-`README.md` is not** — it still describes the pre-v2.0 module files, two themes
-and 11 colors, none of which exist any more.
+against the code at v4.1 (December 2026). **This file is the working
+reference; `README.md` is the public pitch**, led by *Share my poster*. Its pictures
+are in `docs/`, captured from the app with made-up collections. Retake them when
+the look changes, and recheck its catalog numbers when the data does.
 
 ---
 
@@ -110,6 +111,7 @@ deploy.html           standalone deploy tool      (needs a GitHub token)
 figures-editor.html   standalone catalog editor   (needs a GitHub token)
 poster.html           standalone printable poster
 images/               figure photos + app artwork (icon, wordmark, ring)
+docs/                 pictures used by README.md
 scripts/make-thumbs.js  makes the small .webp copies the app loads
 scripts/tests/        8 Playwright suites — run before shipping
 ```
@@ -525,7 +527,9 @@ it** (see below).
    matches figures with no class at all.
 3. **No complete full-size image tier** — only the thumbnails and poster PNGs
    cover the set.
-4. **`README.md` is out of date.**
+4. **`images/og-image.png` is the pre-v2.0 look**, spells it "colour", and is what
+   people see when the site link is shared. `docs/banner.jpg` is the right shape to
+   replace it.
 5. **`MUSCLEFigure206lbt.jpg` (Light Blue) shows a dark blue figure.** And #162 has
    a Salmon photo, but Salmon isn't among its catalog colors. Owner's call.
 

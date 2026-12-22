@@ -10,7 +10,7 @@
 // A new worker signals clients (UPDATE_AVAILABLE) so the app can refresh.
 // ════════════════════════════════════════════════════════════════════
 
-const VERSION = '4.0';
+const VERSION = '4.1';
 const CACHE = `muscle-v${VERSION}`;
 // Pictures outlive releases on purpose. This cache used to carry the version in
 // its name too, so every update threw away every picture on the phone.
