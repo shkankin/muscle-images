@@ -1,13 +1,13 @@
 # M.U.S.C.L.E. Collector — working notes
 
-**v3.9** · [musclemen.app](https://musclemen.app) · `shkankin/muscle-images`
+**v4.0** · [musclemen.app](https://musclemen.app) · `shkankin/muscle-images`
 
 A vanilla-JS PWA for tracking a M.U.S.C.L.E. collection — the 236 figures of the
 US Mattel release of Kinnikuman's Kinkeshi. **No framework, no build step, no
 bundler.** Edit the file, it's live. Free, non-commercial, no ads.
 
 Lives at the repo root as `CLAUDE.md` and loads automatically. Last checked
-against the code at v3.9 (December 2026). **This file is the current reference;
+against the code at v4.0 (December 2026). **This file is the current reference;
 `README.md` is not** — it still describes the pre-v2.0 module files, two themes
 and 11 colors, none of which exist any more.
 
@@ -82,7 +82,14 @@ that already cost a round-trip. They are not style preferences.
    so inline handlers are dead there too — the want-list Print button shipped
    dead that way from v3.6 to v3.8. Attach listeners from `app.js` instead.
 
-7. **Assert contrast numerically.** WCAG relative luminance, in a test. Text has
+7. **The collection is the only copy there is.** It lives in one browser's
+   `localStorage` and is written whole, so every path that replaces it is
+   dangerous. Import goes through `cleanColl()` and then **asks** (combine,
+   replace, cancel) if there is anything to lose; before v4.0 any JSON file at
+   all replaced everything. `refreshFromStorage()` picks up other tabs' edits
+   before this one can overwrite them. A failed save must say so.
+
+8. **Assert contrast numerically.** WCAG relative luminance, in a test. Text has
    shipped invisible twice: `--ink-3` is a mauve tuned for the plum poster and
    lands at **1.05:1** on the blue list field. A screenshot taken on the wrong
    view looks fine.
@@ -102,8 +109,9 @@ figures.json          the catalog, 236 rows
 deploy.html           standalone deploy tool      (needs a GitHub token)
 figures-editor.html   standalone catalog editor   (needs a GitHub token)
 poster.html           standalone printable poster
-images/               figure photos + app artwork (icon, wordmark, bursts, ring)
-scripts/tests/        7 Playwright suites — run before shipping
+images/               figure photos + app artwork (icon, wordmark, ring)
+scripts/make-thumbs.js  makes the small .webp copies the app loads
+scripts/tests/        8 Playwright suites — run before shipping
 ```
 
 Both tools are self-contained HTML; the token needs **Contents: write**.
@@ -132,18 +140,19 @@ Install Playwright **outside the repo** and point `NODE_PATH` at its
 | suite | checks | covers |
 |---|---|---|
 | `shell.js` | 23 | boots from index.html, external css/js, CSP clean, manifest, fonts, SW |
-| `poster-layout.js` | 62 | wordmark bleed, zero layout shift, bursts, zoom button, last row clears the pill |
+| `poster-layout.js` | 65 | wordmark bleed, zero layout shift, background art, zoom button, last row clears the pill |
 | `list-and-detail.js` | 71 | list rows, color dots + class letters, filmstrip, swipe, settings sheet, links, want-list sheet |
 | `theme-and-icons.js` | 37 | icons, no pinned theme-color, contrast on the blue field, stats hero |
 | `scroll-and-highlight.js` | 19 | default view, detail contrast, body scroll lock, return highlight |
 | `ownership-modes.js` | 25 | OWN/WANT never flips on its own, scroll restore, filters, number search |
-| `detail-stability.js` | 32 | scroll survives tab/chip/shot taps, button placement, poster legibility |
+| `detail-stability.js` | 34 | scroll survives tab/chip/shot taps, button placement, poster legibility |
+| `safety-and-sharing.js` | 72 | import, tabs, failed saves, search, Back/Escape, hold-to-open, poster undo, desktop wall, sharing, offline, updates |
 
-**269 checks. All must pass before shipping.** Ports don't clash, so all seven
+**346 checks. All must pass before shipping.** Ports don't clash, so all eight
 can run at once — under 30 seconds on a desktop. If one fails that way, re-run
 it alone before believing it; the suites use fixed waits.
 
-**Not covered:** the poster tap's clear/restore undo (invariant 2).
+`safety-and-sharing.js <block>` runs one block on its own (`import`, `offline` …).
 
 ### Without downloading a browser
 
@@ -210,11 +219,10 @@ Two delivery modes. **Ask which one applies before you build anything.**
 If you have a clone and push rights, commit and push. `PATH_MAP` is irrelevant.
 Still bump both versions and still run every suite.
 
-> **On Windows or macOS, stage files by name — never `git add -A` or
-> `git commit -a`.** Figures 067, 075 and 082 each have both `ft.jpg` and
-> `ft.JPG` in `images/`, with different contents. A case-insensitive disk can
-> hold only one of each pair, so git permanently shows the `.JPG` files as
-> modified, and committing that overwrites them.
+> **Never add an image whose name differs from an existing one only by case**
+> (`067ft.jpg` / `067ft.JPG`). Windows and macOS can hold only one of the pair, so
+> git shows the other as permanently modified and `git add -A` then overwrites it.
+> Three such pairs were cleaned up in v4.0; the lowercase photos were kept.
 
 ### B. A zip for the owner to deploy
 
@@ -231,7 +239,7 @@ The owner often deploys from a browser via `deploy.html`. Then:
 > **A new source file needs a `PATH_MAP` entry.** Without one it falls back by
 > extension: `.js` → `js/`, `.css` → `css/`, fonts → `fonts/`, images →
 > `images/`, `.py` → `scripts/`, everything else to the root. A new test file
-> lands in `js/` unless you add it. All seven current suites are mapped.
+> lands in `js/` unless you add it. All eight current suites are mapped.
 
 > **If a release changes `deploy.html` itself, split the delivery.** The tool
 > doing the deploying is the *old* copy already open in the owner's browser, so
@@ -249,24 +257,33 @@ excluded.
 ## The three views
 
 **Poster** — the collector sheet, and the app's face. Wordmark at top with the
-grid overlapping its lower points, starbursts scattered behind, one hero red
-star low on the page. Tapping a cell toggles ownership (invariant 2). A
-magnifier button, top left and poster only, switches between **4 and 6** across;
-8 and 10 were tried and were too cramped. Until it's used, the column count
-follows screen width (4/6/8/10). The choice is remembered in `muscle-zoom`.
+grid overlapping its lower points, the printed poster's artwork behind (see
+Design). Tapping a cell toggles ownership (invariant 2) and the pill names the
+figure for a moment. **Holding a cell, or right-clicking it, opens its details.**
+A magnifier button, top left and poster only, switches between **4 and 6** across
+on a phone; 8 and 10 were tried and were too cramped. Until it's used, the column
+count follows screen width (4/6/8). The choice is remembered in `muscle-zoom`.
+
+From 1001px up it is **the wall**: 13 across with the first three rows stepped
+around the wordmark (2, 4, 6, then 13), as printed. `body.wall` switches it on;
+`.grid::before`, `::after` and `.notch` are invisible blockers holding the middle
+open. The magnifier goes to 6 there.
 
 **List** — brand-blue field, wordmark, search, Filters button, one row per
-figure with its colors as dots. **The only route into the detail screen.**
+figure with its colors as dots.
 - The row's **2px border** is the ownership indicator. There is no star.
 - Each dot carries the class letter for **that color**. Only A and B are
   printed; C is the common case and is implied by a blank dot. The tooltip
   always names it.
 - Search takes names, a bare number (substring, narrows as you type), or an
-  explicit list or range: `1-34`, `1, 7, 43`, `1-5, 20, 30-32`.
+  explicit list or range: `1-34`, `1, 7, 43`, `1-5, 20, 30-32`. `#80`, `007` and
+  Japanese names work too.
 
 **Stats** — wrestling-ring hero artwork with the completion card overlapping its
 bottom rope, then sculpt/variant/want counts, per-color and per-class
-breakdowns, catalog coverage. `renderStats()` writes to `#statsBody`, **not**
+breakdowns, catalog coverage. Also **Share my poster** (`drawPoster()`: the wall as
+one JPEG, found figures lit), **Share want list** (plain text), and how long since
+the last backup. `renderStats()` writes to `#statsBody`, **not**
 `#v-stats` — the hero is static markup in `index.html` and would be wiped.
 
 **Filters:** color and class are answered **together, against the same color**.
@@ -274,8 +291,10 @@ breakdowns, catalog coverage. `renderStats()` writes to `#statsBody`, **not**
 in something". The scope switch chooses between every color the figure was made
 in and only the colors you own.
 
-**Settings** is the gear, top right, on every screen: export/import, want list
-as a printable sheet, reload catalog, links, credits. Every outbound link goes
+**Settings** is the gear, top right, on every screen: export/import, sharing, want
+list as a printable sheet, reload catalog and pictures, links, credits. Sheets go
+through `showSheet()`/`closeSheet()`, which add a history entry so Android's Back
+closes the sheet instead of the app. Every outbound link goes
 through `extLink()` so none can ship without `rel="noopener noreferrer"`. Stats
 is **not** in Settings — it has one home, the footer tab.
 
@@ -349,6 +368,7 @@ MUSCLEFigure###t.jpg          group shot thumbnail (all color variants)
 MUSCLEFigure###ft.jpg         flesh front thumbnail        <- the workhorse
 MUSCLEFigure###fbt.jpg        flesh back thumbnail
 MUSCLEFigure###f_poster.png   flesh front, background removed, on solid black
+MUSCLEFigure###f_poster.webp  the same at 300px — what the app actually loads
 MUSCLEFigure###<c>t.jpg       color variants: db lb r g o s p m
 ```
 
@@ -358,10 +378,18 @@ for them.
 
 | view | asks for | falls back to |
 |---|---|---|
-| Poster cell | `f_poster.png` | `ft.jpg` → keshi ghost |
-| List thumb | `ft.jpg` | hides |
-| Detail hero | per-color `t` file | hides |
+| Poster cell, list thumb, shared poster | `f_poster.webp` | `f_poster.png` → `ft.jpg` → keshi ghost |
+| Detail hero | per-color `t` file | "No photo of this one yet" |
+| Filmstrip | per-color `t` file | button removed |
 | Want-list sheet | `ft.jpg` | none |
+
+**The `.webp` copies are made, not drawn.** The PNGs average 160KB, so scrolling
+the poster once was a 38MB download; the copies are about 6KB each and the app
+saves all 236 for offline use. After replacing an `f_poster.png` by git, run
+`node scripts/make-thumbs.js` or **the app keeps showing the old picture**.
+`deploy.html` makes the copy itself. The wordmark, list logo and ring art have
+`.webp` copies too, loaded from this origin; after changing one, run the script
+and bump the version.
 
 **Adding images:** drop them on `deploy.html`; anything image-shaped routes to
 `images/`. No catalog entry needed — URLs are built by convention and the
@@ -375,15 +403,23 @@ fallback listener retries for that automatically; don't special-case it.
 
 ## Design
 
-Settled, and re-litigated once already. Don't reopen without being asked.
+Settled. The poster background was reopened at the owner's request in v4.0; don't
+reopen the rest without being asked.
 
 - **Brand palette, from the 1980s packaging:** `#633159` poster field,
   `#06B0FE` list field, `#FFD700` logo yellow, `#FF6600` drop-shadow orange,
   `#E60000` starburst red. This replaced an earlier brown scheme.
-- **Solid fields, not gradients.** White halo on the wordmark, not a black
+- **The poster background is the printed 1986 mail-away poster's scene**, redrawn as
+  SVG by `posterArt()`: a pale glow behind the wordmark, mauve sinking to dark
+  purple, dark streaks fanning down, one green burst off the right edge, one huge
+  fire burst from the bottom left. It is placed by proportion of the page, so it
+  works at any column count. It only shows in the gaps, which is why they are
+  wide — don't tighten them. Scattered separate starbursts were tried through
+  v3.9 and are what the owner asked to be rid of.
+- **Every other field is solid, not a gradient.** White halo on the wordmark, not a black
   shadow; no shadow at all on the list logo. No tagline text in the markup — it
   lives baked into the logo image.
-- **Poster cells:** black, number lower-left, star lower-right, **no class
+- **Poster cells:** black, near-square corners, italic serif number lower-left, star lower-right, **no class
   chip** — class is reference data and lives in the list dots. Uncollected sits
   back on a dim keyline (`--keyline-off`); collected takes the full gold border,
   the glow, and a larger star.
@@ -411,11 +447,20 @@ programmatic scroll animate from wherever it currently is. Flipping the inline
 style to `auto` is **not enough** — it isn't recalculated before the scroll
 starts. Use `jumpTo()` and `jumpIntoView()`, which pass `behavior: 'instant'`.
 
-**The field and burst layers.** `renderBursts()` stretches `.field` and
-`.bursts` to the poster's full document height. They must be cleared when
-leaving the poster, **and before re-measuring**: their own heights count toward
-the document, so without that the page can only ever grow. Measure a frame
-after the grid reflows.
+**The background layers size themselves.** `.field` and `.bursts` fill the page by
+CSS. Don't set heights on them from script: that counted toward the height it was
+measured from, so the page could only ever grow. `renderBursts()` redraws only
+when the size really changes; phones fire `resize` every time the URL bar moves.
+
+**Two caches in `sw.js`, on purpose.** `muscle-v<version>` holds the app and is
+replaced each release. `muscle-images` holds pictures and the live catalog and
+**must not carry the version**, or every release deletes everyone's pictures.
+Pictures are checked for a newer copy at most daily; *Reload catalog and pictures*
+skips the wait. They are fetched with CORS — an opaque copy is charged megabytes
+of quota and can't be drawn on the share canvas.
+
+**Form controls don't inherit fonts.** List rows and chips are buttons, and were
+Arial for months. `button, input { font-family: inherit }` covers it.
 
 **Images need their box reserved.** The wordmark, list logo and stats hero each
 declare an `aspect-ratio`. Without it they're 0px tall until loaded, then shove
@@ -458,7 +503,8 @@ overlays on top. Different models — port ideas, not code.
 | Class data (A/B/C) | 1,522 / 1,527 figure-color pairs |
 | Poster art (`f_poster.png`) | 236 / 236 |
 | Flesh-front thumbs (`ft.jpg`) | 236 / 236 |
-| Tests | 269 checks, 7 suites |
+| Color photos | 313 catalogued colors have none yet, 238 of them in #3–46 |
+| Tests | 346 checks, 8 suites |
 
 The owner is sourcing the remaining imagery personally; **don't go hunting for
 it** (see below).
@@ -471,12 +517,11 @@ it** (see below).
 2. **Class data missing for five pairs:** #071 Flesh, Red, Salmon and Light Blue;
    #183 Salmon. The editor's *No class set* filter won't show them — it only
    matches figures with no class at all.
-3. **Three case-only filename collisions** in `images/` (067, 075, 082 `ft`).
-   Someone has to choose which photo of each pair to keep and delete the other.
-4. **No complete full-size image tier** — only the thumbnails and poster PNGs
+3. **No complete full-size image tier** — only the thumbnails and poster PNGs
    cover the set.
-5. **`README.md` and `scripts/tests/README.md` are out of date.** The second is
-   only missing `detail-stability.js`.
+4. **`README.md` is out of date.**
+5. **`MUSCLEFigure206lbt.jpg` (Light Blue) shows a dark blue figure.** And #162 has
+   a Salmon photo, but Salmon isn't among its catalog colors. Owner's call.
 
 ---
 

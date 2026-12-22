@@ -34,6 +34,9 @@
     -webkit-font-smoothing: antialiased;
     padding-bottom: calc(var(--bar-h) + var(--safe-b));
   }
+  /* Form controls do not inherit the page font. List rows and color chips are
+     buttons, so their text was quietly falling back to Arial. */
+  button, input { font-family: inherit; }
   .field { position: absolute; top: 0; left: 0; right: 0; height: 100%;
            z-index: 0; pointer-events: none; background: var(--field); }
   /* The list is its own room — brand blue rather than the poster's plum.
@@ -45,12 +48,11 @@
   body.v-list .empty { color: #06283D; font-weight: 700; }
   body.v-list { --topbar: rgba(4, 52, 82, .95); --detail-bg: #04263C; }
 
-  /* Starbursts sit behind the grid; poster view only. */
+  /* The printed poster's artwork, drawn by posterArt() in app.js. It is absolute
+     inside body, so inset:0 makes it exactly as tall as the page: nothing has to
+     be measured or cleared by hand. */
   .bursts { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
-  /* Decoration only: never give anything in here a background, a border or a
-     non-absolute position, or it paints a visible box over the poster field. */
-  .burst { position: absolute; opacity: .55; }
-  .burst img { width: 100%; height: auto; display: block; }
+  .bursts svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   body:not(.v-poster) .bursts { display: none; }
 
   .wrap { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto;
@@ -78,16 +80,37 @@
     aspect-ratio: 1924 / 943;
     margin: 0 auto clamp(-34px, -4.5vw, -12px);
     position: relative; left: 50%; transform: translateX(-50%);
-    filter: drop-shadow(0 0 14px rgba(255,255,255,.75)) drop-shadow(0 0 34px rgba(255,255,255,.45));
+    filter: drop-shadow(0 0 10px rgba(255,255,255,.7));
   }
 
   .sheet { position: relative; z-index: 5; }
-  @media (min-width: 1001px) { .sheet { margin-top: -56px; } }
   /* --cols carries the column count so the zoom button can override the
      responsive default with one property set, instead of fighting media
      queries with !important. */
   .grid { display: grid; grid-template-columns: repeat(var(--cols, 10), 1fr);
-          gap: clamp(5px, 1.1vw, 11px); }
+          gap: calc(min(100vw - 20px, 1160px) * var(--gap, .165) / var(--cols, 10)); }
+  /* Gaps this wide are the point: on the printed sheet they are nearly a third
+     of a cell, and the artwork only exists in them. */
+  .notch { display: none; }
+
+  /* ── the wall: the printed sheet, 13 across ─────────────────────────────
+     The first three rows step around the wordmark exactly as they do in print.
+     The blockers fill the middle of those rows so the cells flow around them. */
+  /* 60px a side keeps the two corner buttons off figures 1 and 2. */
+  body.wall .wrap { max-width: min(1180px, 100vw - 120px); }
+  body.wall .grid { gap: calc(min(100vw - 140px, 1160px) * .235 / 13); }
+  body.wall .grid::before { content: ''; grid-area: 1 / 2 / 2 / 13; }
+  body.wall .grid::after  { content: ''; grid-area: 2 / 3 / 3 / 12; }
+  body.wall .notch { display: block; grid-area: 3 / 4 / 4 / 11; }
+  body.wall .sheet { padding-top: 40px; }
+  body.wall .cell { aspect-ratio: 1; }
+  body.wall .masthead { position: absolute; top: 0; left: 10px; right: 10px; padding: 0; pointer-events: none; }
+  body.wall .masthead img { width: 61.5%; margin: -14px auto 0; left: 0; transform: none; }
+  body.wall .cell:nth-child(-n+2) { overflow: visible; }
+  body.wall .cell:nth-child(-n+2)::after { position: absolute; top: calc(100% + 4px); left: -6px; right: -6px;
+          font: 700 10.5px var(--font); letter-spacing: .3px; color: #DDF1FF; text-align: center; }
+  body.wall .cell:nth-child(1)::after { content: 'MUSCLEMAN'; }
+  body.wall .cell:nth-child(2)::after { content: 'TERRI-BULL'; }
   @media (max-width: 1000px) { .grid { --cols: 8; } }
   @media (max-width: 720px)  { .grid { --cols: 6; } }
   @media (max-width: 460px)  { .grid { --cols: 4; } }
@@ -108,20 +131,22 @@
      now sits back on a dim keyline with no glow, the way the list rows do,
      so a gold cell reads as collected without having to look at the star. */
   .cell { position: relative; aspect-ratio: 1 / 1.12; background: var(--cell);
-          border: 2px solid var(--keyline-off); border-radius: 5px; padding: 0; overflow: hidden;
-          display: block; width: 100%; cursor: pointer;
+          border: 2px solid var(--keyline-off); border-radius: 2px; padding: 0; overflow: hidden;
+          display: block; width: 100%; cursor: pointer; touch-action: manipulation;
+          -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
           box-shadow: 0 2px 7px rgba(0,0,0,.5), inset 0 0 0 1px rgba(0,0,0,.6);
           transition: transform .12s, box-shadow .15s, border-color .15s; }
   .cell:active { transform: scale(.96); }
   .cell.owned { border-color: var(--star-full);
                 box-shadow: 0 0 11px rgba(255,215,0,.45), inset 0 0 22px rgba(255,215,0,.09); }
   .fig { position: absolute; inset: 6% 5% 20% 5%; display: grid; place-items: center; }
-  .fig img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .fig img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+  .cell.just-seen { outline: 3px solid #fff; outline-offset: 1px; }
   .ghost { width: 46%; aspect-ratio: 1/1.6; border-radius: 40% 40% 34% 34%;
            background: repeating-linear-gradient(135deg,#1B1B20 0 5px,#141418 5px 10px); opacity: .85; }
-  .num { position: absolute; left: 4px; bottom: 2px; z-index: 3; font-family: var(--disp);
-         font-size: clamp(9px,1.9vw,13px); line-height: 1.25; color: #fff;
-         letter-spacing: .5px; text-shadow: 0 1px 2px #000; }
+  .num { position: absolute; left: 4px; bottom: 2px; z-index: 3;
+         font: italic 700 clamp(10px,2.7vw,13px)/1.25 Georgia, 'Times New Roman', serif; color: #fff;
+         text-shadow: 0 1px 2px #000; }
   /* The printed collector poster has a solid white star in every slot — you
      inked one in as you found the figure. So empty stays solid white; the
      collected one is gold, glowing, and a size up. The owned/unowned read is
@@ -218,6 +243,20 @@
      swatch underneath. Nothing here may override that color. */
   .ldots i.lettered { font-weight: 700; }
 
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pair[hidden], .pair .btn[hidden] { display: none; }
+  .pair .btn:only-child, .pair .btn[hidden] + .btn { grid-column: 1 / -1; }
+  .backup { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 11px 13px; border-radius: 11px;
+            background: var(--panel); border: 1px solid var(--line); font-size: 13.5px; line-height: 1.4; color: var(--ink-2); }
+  .backup span { flex: 1; }
+  .backup b { color: var(--keyline); }
+  .backup .btn { width: auto; margin: 0; padding-left: 16px; padding-right: 16px; flex: none; white-space: nowrap; }
+  .pshot { margin: 4px 0 12px; text-align: center; color: var(--ink-2); }
+  .pshot p { padding: 60px 20px; }
+  .pshot canvas { display: block; width: auto; max-width: 100%; max-height: 56vh; margin: 0 auto; border-radius: 6px; }
+  .sheet-p:focus { outline: none; }
+  .empty .btn { max-width: 260px; margin: 16px auto 0; }
+
   .stats { padding-top: 10px; padding-bottom: 6px; }
   .stats > *:last-child { margin-bottom: 0; }
 
@@ -309,6 +348,8 @@
           border-radius: 12px;
           aspect-ratio: 1/1; display: grid; place-items: center; overflow: hidden; }
   .dbody .hero img { width: 100%; height: 100%; object-fit: contain; }
+  .dbody .hero.nophoto::before { content: 'No photo of this one yet'; color: #D8C2D2; font-weight: 600; font-size: 15px; }
+  .film button[hidden] { display: none; }
   .heroname { position: absolute; right: 8px; bottom: 8px; padding: 3px 9px; border-radius: 99px;
               background: rgba(0,0,0,.7); border: 1px solid var(--line); font-size: 12px; font-weight: 700; }
   /* Both identity lines are rendered whether or not the figure has the data,
@@ -447,7 +488,8 @@
   .progress .bar { flex: 1; height: 7px; border-radius: 99px; background: rgba(0,0,0,.5); overflow: hidden; }
   .progress .bar i { display: block; height: 100%; border-radius: 99px;
                      background: linear-gradient(90deg,#FF6600,var(--star-full)); transition: width .4s; }
-  .progress small { font-size: 12px; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+  .progress small { font-size: 12px; color: var(--ink-2); font-weight: 600; white-space: nowrap;
+                    max-width: 72%; overflow: hidden; text-overflow: ellipsis; }
 
   .view { display: none; } .view.on { display: block; }
   body:not(.v-poster) .masthead { display: none; }
@@ -459,6 +501,6 @@
   .toast { position: fixed; left: 50%; transform: translateX(-50%);
            bottom: calc(var(--bar-h) + var(--safe-b) + 60px); z-index: 90;
            background: rgba(10,6,18,.95); border: 1px solid var(--keyline); color: var(--ink);
-           padding: 10px 18px; border-radius: 99px; font-weight: 600; font-size: 14px;
-           opacity: 0; pointer-events: none; transition: opacity .2s; }
+           padding: 10px 18px; border-radius: 22px; font-weight: 600; font-size: 14px; text-align: center;
+           width: max-content; max-width: calc(100vw - 32px); opacity: 0; pointer-events: none; transition: opacity .2s; }
   .toast.on { opacity: 1; }

@@ -4,9 +4,9 @@ const ROOT=require('path').resolve(__dirname,'../..'),PORT=8541;
 const cat=fs.readFileSync(path.join(ROOT,'figures.json'),'utf8');
 const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]);if(p==='/')p='/index.html';
  const f=path.join(ROOT,p);if(!fs.existsSync(f)){r.writeHead(404);r.end();return;}
- const M={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.png':'image/png'};
+ const M={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.png':'image/png','.webp':'image/webp'};
  r.writeHead(200,{'Content-Type':M[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(r);});
-const BURST=fs.readFileSync(path.join(ROOT,'images/muscle_burst.png'));
+const BURST=fs.readFileSync(path.join(ROOT,'images/muscle_burst.webp'));
 const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
 let pass=0,fail=0;const ok=(n,c,x='')=>{c?pass++:fail++;console.log((c?'PASS ':'FAIL ')+n+(x&&!c?' — '+x:''));};
 (async()=>{
@@ -16,10 +16,11 @@ let pass=0,fail=0;const ok=(n,c,x='')=>{c?pass++:fail++;console.log((c?'PASS ':'
   const ctx=await b.newContext({viewport:{width:w,height:900},isMobile:true,hasTouch:true});
   // The wordmark is deliberately slow here: its box must already be reserved
   // before the file lands, or the whole sheet gets shoved down when it does.
+  // It is a local file now, so it has to be held back separately.
+  await ctx.route(/images\/muscle_burst/,async rt=>{await new Promise(r=>setTimeout(r,900));
+    return rt.fulfill({status:200,contentType:'image/webp',body:BURST});});
   await ctx.route(/raw\.githubusercontent\.com/,async rt=>{const u=rt.request().url();
     if(/figures\.json/.test(u))return rt.fulfill({status:200,contentType:'application/json; charset=utf-8',body:cat});
-    if(/muscle_burst/.test(u)){await new Promise(r=>setTimeout(r,900));
-      return rt.fulfill({status:200,contentType:'image/png',body:BURST});}
     return rt.fulfill({status:200,contentType:'image/png',body:PNG});});
   // real layout-shift accounting, straight from the browser
   await ctx.addInitScript(()=>{window.__cls=0;
@@ -51,14 +52,17 @@ let pass=0,fail=0;const ok=(n,c,x='')=>{c?pass++:fail++;console.log((c?'PASS ':'
   const shift=await pg.evaluate(()=>({cls:+window.__cls.toFixed(4),
     tops:[...new Set(window.__gridTop)],
     doc:document.body.scrollHeight,
-    field:parseInt(document.getElementById('field').style.height)||0,
-    bursts:parseInt(document.getElementById('bursts').style.height)||0}));
+    field:Math.round(document.getElementById('field').getBoundingClientRect().height),
+    bursts:Math.round(document.getElementById('bursts').getBoundingClientRect().height),
+    art:(document.querySelector('#bursts svg')||document.body).getAttribute('viewBox')||''}));
   const drift=Math.max(...shift.tops)-Math.min(...shift.tops);
   console.log(`  ${w}px: logo bleeds ${g.bleed}px | grid overlaps ${g.overlap}px | cells above ${g.onTop} | CLS ${shift.cls} | grid drift ${drift}px`);
   ok(`w${w}: grid does not move when the wordmark loads`,drift===0,`drift ${drift}px through ${shift.tops.join('->')}`);
   ok(`w${w}: layout shift stays negligible`,shift.cls<0.01,`CLS ${shift.cls}`);
-  // the burst layer is sized from the document height — a stale value leaves a
-  // visible seam where the starbursts stop partway down the sheet
+  // the art is drawn for one exact page size — a stale drawing gets stretched,
+  // or leaves a seam where it stops partway down the sheet
+  ok(`w${w}: the art was drawn for this page height`,Math.abs(Number(shift.art.split(' ')[3])-shift.doc)<=2,
+     `${shift.art} vs doc ${shift.doc}`);
   ok(`w${w}: burst layer covers the whole sheet`,Math.abs(shift.bursts-shift.doc)<=2,
      `bursts ${shift.bursts}px vs doc ${shift.doc}px`);
   ok(`w${w}: field layer covers the whole sheet`,Math.abs(shift.field-shift.doc)<=2,
@@ -67,25 +71,25 @@ let pass=0,fail=0;const ok=(n,c,x='')=>{c?pass++:fail++;console.log((c?'PASS ':'
   ok(`w${w}: grid overlaps logo`,g.overlap>0,JSON.stringify(g));
   ok(`w${w}: cells above logo`,g.onTop);
   ok(`w${w}: field solid #633159`,g.fieldSolid==='rgb(99, 49, 89)',g.fieldSolid);
-  // ── the starburst layer must be decoration and nothing else ──
+  // ── the art layer must be decoration and nothing else ──
   // .burst.hero once collided with the detail screen's .hero, inheriting a
   // black background, a cream border, aspect-ratio:1/1 and position:relative —
   // a rotated dark square painted across the poster field, which read as an
   // inexplicable seam between two purples.
   const bl=await pg.evaluate(()=>[...document.querySelectorAll('#bursts *')].map(e=>{
     const c=getComputedStyle(e);
-    return {cls:e.className,tag:e.tagName,pos:c.position,bg:c.backgroundColor,
-            bw:parseFloat(c.borderTopWidth)||0,ar:c.aspectRatio,
-            top:Math.round(e.offsetTop),declared:parseInt(e.style.top||'-1')};}));
+    return {tag:e.tagName,bg:c.backgroundColor,bw:parseFloat(c.borderTopWidth)||0};}));
   const opaque=bl.filter(e=>e.bg!=='rgba(0, 0, 0, 0)'&&e.bg!=='transparent');
   const bordered=bl.filter(e=>e.bw>0);
-  const misplaced=bl.filter(e=>e.tag==='DIV'&&e.pos!=='absolute');
   ok(`w${w}: no burst paints a background`,opaque.length===0,JSON.stringify(opaque.slice(0,2)));
   ok(`w${w}: no burst draws a border`,bordered.length===0,JSON.stringify(bordered.slice(0,2)));
-  ok(`w${w}: every burst is absolutely positioned`,misplaced.length===0,JSON.stringify(misplaced.slice(0,2)));
-  const heroB=bl.find(e=>/burst-hero/.test(e.cls));
-  ok(`w${w}: hero burst lands where it was placed`,
-     !!heroB&&Math.abs(heroB.top-heroB.declared)<=2,JSON.stringify(heroB));
+  ok(`w${w}: the art is there and takes no taps`,await pg.evaluate(()=>{
+    const s=document.querySelector('#bursts svg');
+    return !!s&&s.children.length>3&&getComputedStyle(document.getElementById('bursts')).pointerEvents==='none';}));
+  // The scene only exists in the gaps, so they have to be wide enough to see it.
+  const gapPc=await pg.evaluate(()=>{const c=[...document.querySelectorAll('.cell')].slice(0,2).map(e=>e.getBoundingClientRect());
+    return (c[1].left-c[0].right)/c[0].width;});
+  ok(`w${w}: gaps are wide enough to show the art`,gapPc>.15,gapPc.toFixed(3));
   await ctx.close();
  }
  // ── v3.2 poster zoom ─────────────────────────────────────────────────
@@ -94,7 +98,6 @@ let pass=0,fail=0;const ok=(n,c,x='')=>{c?pass++:fail++;console.log((c?'PASS ':'
   const ctx=await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await ctx.route(/raw\.githubusercontent\.com/,rt=>{const u=rt.request().url();
     if(/figures\.json/.test(u))return rt.fulfill({status:200,contentType:'application/json; charset=utf-8',body:cat});
-    if(/muscle_burst/.test(u))return rt.fulfill({status:200,contentType:'image/png',body:BURST});
     return rt.fulfill({status:200,contentType:'image/png',body:PNG});});
   const pg=await ctx.newPage();
   await pg.goto(`http://localhost:${PORT}/`,{waitUntil:'domcontentloaded'});
@@ -156,14 +159,14 @@ let pass=0,fail=0;const ok=(n,c,x='')=>{c?pass++:fail++;console.log((c?'PASS ':'
     ok('zoom choice survives a reload',(await colsNow())===want,`${await colsNow()} vs ${want}`);
     // the burst layer is sized from the document height, which the zoom changes
     const layer=await pg.evaluate(()=>({doc:document.body.scrollHeight,
-      bursts:parseInt(document.getElementById('bursts').style.height)||0}));
+      bursts:Number(document.querySelector('#bursts svg').getAttribute('viewBox').split(' ')[3])}));
     ok('burst layer still covers the sheet after zooming',Math.abs(layer.bursts-layer.doc)<=2,
        `bursts ${layer.bursts} vs doc ${layer.doc}`);
 
     // ── the page must SHRINK when the grid does ──
-    // renderBursts() sizes .field from document height, but .field's own height
-    // counts toward that measurement. Reading it without clearing first meant
-    // the page could only ever grow: zooming out to a shorter grid left
+    // The background layers once carried a height set by script, which counted
+    // toward the document height it was measured from, so the page could only
+    // ever grow: zooming out to a shorter grid left
     // thousands of px of empty field below the last row.
     const gap=async()=>await pg.evaluate(async()=>{
       window.scrollTo({top:document.body.scrollHeight,behavior:'instant'});

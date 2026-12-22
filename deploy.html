@@ -143,6 +143,9 @@ const PATH_MAP = {
   'scroll-and-highlight.js': 'scripts/tests/scroll-and-highlight.js',
   'ownership-modes.js':      'scripts/tests/ownership-modes.js',
   'detail-stability.js':     'scripts/tests/detail-stability.js',
+  'safety-and-sharing.js':   'scripts/tests/safety-and-sharing.js',
+  // scripts/
+  'make-thumbs.js':          'scripts/make-thumbs.js',
   // root
   'index.html':           'index.html',
   'figures-editor.html':  'figures-editor.html',
@@ -260,6 +263,16 @@ async function onFilePick(fileList){
           getContent: async()=>({content:await readFile(file,bin),encoding:bin?'base64':'utf-8'}) });
       }
     }
+    // The app loads a small .webp copy of each poster picture, so a new .png on
+    // its own would change nothing on screen. Make the copy here.
+    for(const a of added.slice()){
+      if(!/f_poster\.png$/.test(a.path)) continue;
+      const path=a.path.replace(/png$/,'webp');
+      if(added.some(x=>x.path===path)) continue;
+      const small=await smallCopy((await a.getContent()).content);
+      if(small) added.push({ path, status:'', getContent: async()=>({content:small,encoding:'base64'}) });
+      else setStatus('bad',"This browser can't make the small copy of "+a.path+'. Use Chrome or Edge, or run scripts/make-thumbs.js.');
+    }
     // Later picks replace earlier ones for the same repo path.
     const byPath=Object.fromEntries(entries.map(e=>[e.path,e]));
     for(const a of added) byPath[a.path]=a;
@@ -268,6 +281,16 @@ async function onFilePick(fileList){
     drop.innerHTML=`<b>${entries.length} file${entries.length===1?'':'s'} ready</b>${imgs?` — ${imgs} image${imgs===1?'':'s'}`:''}<div class="drop-sub">Drop more to add, or deploy</div>`;
     renderFiles(); updateBtn();
   }catch(e){ setStatus('bad','Could not read files: '+e.message); }
+}
+// Same size and quality as scripts/make-thumbs.js. Returns null where the browser
+// has no WebP encoder (Safari hands back a PNG instead).
+async function smallCopy(b64){
+  const bm=await createImageBitmap(new Blob([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))]));
+  const k=Math.min(1,300/Math.max(bm.width,bm.height)), c=document.createElement('canvas');
+  c.width=Math.round(bm.width*k); c.height=Math.round(bm.height*k);
+  const x=c.getContext('2d'); x.imageSmoothingQuality='high'; x.drawImage(bm,0,0,c.width,c.height);
+  const url=c.toDataURL('image/webp',.82);
+  return url.startsWith('data:image/webp')?url.split(',')[1]:null;
 }
 function readFile(file,asBase64){
   return new Promise((res,rej)=>{

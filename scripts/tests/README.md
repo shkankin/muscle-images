@@ -15,6 +15,8 @@ port, stubs `raw.githubusercontent.com`, and asserts against the real
 | `theme-and-icons.js` | icons, no pinned theme-color, WCAG contrast on the blue field |
 | `scroll-and-highlight.js` | default view, detail contrast, body scroll lock, return highlight |
 | `ownership-modes.js` | OWN/WANT never flips on its own, instant scroll restore |
+| `detail-stability.js` | scroll survives taps, button placement, poster legibility |
+| `safety-and-sharing.js` | import, tabs, failed saves, search, Back/Escape, hold-to-open, desktop wall, sharing, offline, updates |
 
 Run them all before shipping. Two habits that have caught real bugs:
 

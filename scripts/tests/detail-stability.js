@@ -151,9 +151,13 @@ const openRow=async(pg,id)=>{
    // ── the reused hero must recover from a missing shot ──
    const purple=pg.locator('[data-shot="Purple"]');
    if(await purple.count()){
-     await purple.click();await pg.waitForTimeout(700);
+     ok('a missing shot is dropped from the filmstrip',await purple.isHidden());
+     // Thumbs load lazily, so it can still be tapped before its 404 comes back.
+     await purple.evaluate(e=>e.click());await pg.waitForTimeout(700);
      ok('a missing shot hides the hero',
         await pg.locator('.hero img').evaluate(e=>e.style.display==='none'));
+     ok('and says so instead of leaving a black box',await pg.locator('.hero').evaluate(e=>
+        /No photo/.test(getComputedStyle(e,'::before').content)));
      await pg.locator('[data-shot="Flesh"]').click();await pg.waitForTimeout(500);
      const back=await pg.locator('.hero img').evaluate(e=>({
        display:e.style.display,src:e.getAttribute('src'),w:e.getBoundingClientRect().width}));

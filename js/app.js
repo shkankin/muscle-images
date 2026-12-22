@@ -5,7 +5,7 @@
 // APP_VERSION must match VERSION in sw.js — the SW cache name drives the
 // update prompt, so they are bumped together every release.
 // ════════════════════════════════════════════════════════════════════
-const APP_VERSION='3.9';
+const APP_VERSION='4.0';
 const REPO='shkankin/muscle-images';
 const RAW='https://raw.githubusercontent.com/'+REPO+'/main';
 const IMG=RAW+'/images';
@@ -39,7 +39,6 @@ COLORS.forEach(function(c){
   INK[c.k]= onBlack>=onWhite ? '#000' : '#fff';
 });
 const CLS_HEX={A:'#FFD700',B:'#06B0FE',C:'#B9C4D6'};
-const RANK={C:0,B:1,A:2};
 
 const $=function(id){return document.getElementById(id);};
 const esc=function(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
@@ -49,8 +48,70 @@ const STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4l2.95 6.
 let figs=[],coll={},activeFig=null,detailColor='Flesh',detailTab='own',view='poster';
 let filters={own:'all',color:'',cls:'',scope:'catalog'};
 
-function loadColl(){try{coll=JSON.parse(localStorage.getItem(COLL_KEY)||'{}')||{};}catch(e){coll={};}}
-function saveColl(){try{localStorage.setItem(COLL_KEY,JSON.stringify(coll));}catch(e){}}
+let lastRaw=null;      // what we last read or wrote, so other tabs' edits stand out
+function loadColl(){
+  try{lastRaw=localStorage.getItem(COLL_KEY);coll=JSON.parse(lastRaw||'{}')||{};}catch(e){coll={};}
+  if(typeof coll!=='object'||Array.isArray(coll)) coll={};
+}
+function saveColl(){
+  const raw=JSON.stringify(coll);
+  // A failed save used to be swallowed, so the star filled in and was gone the
+  // next day. Say so while there is still something to export.
+  try{localStorage.setItem(COLL_KEY,raw);lastRaw=raw;saveColl.failed=false;}
+  catch(e){saveColl.failed=true;toast('Could not save \u2014 storage is full or blocked. Export a backup.',5000);return;}
+  // Ask the browser not to clear this under storage pressure. Once is enough.
+  if(!saveColl.asked&&navigator.storage&&navigator.storage.persist){
+    saveColl.asked=true;navigator.storage.persist().catch(function(){});
+  }
+}
+// The collection is held in memory and written whole, so a second tab (or the
+// installed app next to a browser tab) would overwrite this one's edits with
+// its own stale copy. Pick up outside changes before the next write instead.
+function refreshFromStorage(){
+  let raw=null;try{raw=localStorage.getItem(COLL_KEY);}catch(e){return;}
+  if(raw===lastRaw) return;
+  loadColl();
+  if(activeFig) syncDetail();
+  renderCurrent();
+}
+// Accepts only what this app itself writes. Import used to take ANY JSON object
+// and replace the collection with it: picking figures.json by mistake wiped
+// everything and reported 136 figures owned.
+function cleanColl(data){
+  if(!data||typeof data!=='object'||Array.isArray(data)) return null;
+  const out={};let n=0;
+  const list=function(v){return Array.isArray(v)?v.map(function(c){return c==='Orange'?'Neon Orange':c;})
+    .filter(function(c,i,a){return HEX[c]&&a.indexOf(c)===i;}):[];};
+  Object.keys(data).forEach(function(id){
+    const e=data[id];
+    if(!/^\d{3}$/.test(id)||+id<1||+id>TOTAL||!e||typeof e!=='object') return;
+    const own=list(e.colors);
+    if(!own.length&&e.owned===true) own.push('Flesh');
+    const want=list(e.want_colors).filter(function(c){return own.indexOf(c)<0;});
+    out[id]={owned:own.length>0,colors:own,want:want.length>0,want_colors:want,
+      notes:typeof e.notes==='string'?e.notes:'',ts:Number(e.ts)||0};n++;
+  });
+  return n?out:null;
+}
+function mergeColl(a,b){
+  const out=JSON.parse(JSON.stringify(a));
+  Object.keys(b).forEach(function(id){
+    const x=out[id],y=b[id];
+    if(!x){out[id]=y;return;}
+    const uni=function(p,q){return (p||[]).concat(q||[]).filter(function(c,i,l){return l.indexOf(c)===i;});};
+    x.colors=uni(x.colors,y.colors);
+    x.want_colors=uni(x.want_colors,y.want_colors).filter(function(c){return x.colors.indexOf(c)<0;});
+    x.owned=x.colors.length>0;x.want=x.want_colors.length>0;x.last=null;
+    if(!x.notes) x.notes=y.notes;
+    x.ts=Math.max(x.ts||0,y.ts||0);
+  });
+  return out;
+}
+function tally(c){
+  const v=Object.keys(c).map(function(k){return c[k];});
+  return {own:v.filter(function(e){return e.colors&&e.colors.length;}).length,
+          want:v.filter(function(e){return e.want_colors&&e.want_colors.length;}).length};
+}
 function entry(id){
   if(!coll[id]) coll[id]={owned:false,colors:[],want:false,want_colors:[],notes:'',ts:0};
   if(!Array.isArray(coll[id].colors)) coll[id].colors=[];
@@ -109,32 +170,38 @@ function togglePosterOwn(id){
   e.owned=e.colors.length>0;e.ts=Date.now();saveColl();
 }
 
-function topClass(f){
-  let best=null,vals=Object.values(f.cls||{});
-  for(let i=0;i<vals.length;i++){const v=vals[i];
-    if(!(v in RANK))continue; if(best===null||RANK[v]>RANK[best]) best=v;}
-  return best;
+async function fetchRows(url){
+  const r=await fetch(url,{cache:'no-cache'});
+  if(!r.ok) throw new Error('http');
+  const rows=await r.json();
+  if(!Array.isArray(rows)||!rows.length) throw new Error('empty');
+  return rows;
 }
-
 async function loadFigs(){
-  try{
-    const r=await fetch(RAW+'/figures.json',{cache:'no-cache'});
-    if(!r.ok) throw new Error('http');
-    const rows=await r.json();
-    figs=rows.map(function(f){return{
-      id:f.id||String(f.num).padStart(3,'0'),
-      num:f.num!=null?Number(f.num):Number(f.id),
-      name:f.name||'',aka:f.aka||'',jp:f.jp||'',origin:f.origin||'',notes:f.notes||'',
-      rarity:f.rarity||'common',
-      colors:(Array.isArray(f.colors)&&f.colors.length)?f.colors:['Flesh'],
-      cls:(f.cls&&typeof f.cls==='object')?f.cls:{}};
-    }).sort(function(a,b){return a.num-b.num;});
-  }catch(e){
-    figs=[];
-    for(let i=1;i<=TOTAL;i++) figs.push({id:String(i).padStart(3,'0'),num:i,name:'',aka:'',jp:'',
-      origin:'',notes:'',rarity:'common',colors:['Flesh'],cls:{}});
+  let rows=null;
+  try{ rows=await fetchRows(RAW+'/figures.json'); }
+  catch(e){
+    // The copy that shipped with the app is precached. Without this step an
+    // offline start fell straight through to 236 nameless figures.
+    try{ rows=await fetchRows('figures.json'); }catch(e2){}
   }
+  if(!rows){
+    rows=[];
+    for(let i=1;i<=TOTAL;i++) rows.push({num:i});
+  }
+  figs=rows.map(function(f){return{
+    id:f.id||String(f.num).padStart(3,'0'),
+    num:f.num!=null?Number(f.num):Number(f.id),
+    name:f.name||'',aka:f.aka||'',jp:f.jp||'',origin:f.origin||'',notes:f.notes||'',
+    rarity:f.rarity||'common',
+    colors:(Array.isArray(f.colors)&&f.colors.length)?f.colors:['Flesh'],
+    cls:(f.cls&&typeof f.cls==='object')?f.cls:{}};
+  }).sort(function(a,b){return a.num-b.num;});
 }
+function figById(id){for(let i=0;i<figs.length;i++) if(figs[i].id===id) return figs[i];return null;}
+// The small copy scripts/make-thumbs.js builds: ~6KB against 160KB. A figure
+// without one falls back to the .png through the error listener.
+function thumb(id){return IMG+'/MUSCLEFigure'+id+'f_poster.webp';}
 function dispName(f){return f.aka||f.name||('Figure '+f.num);}
 function subName(f){return (f.aka&&f.name)?f.name:'';}
 
@@ -145,8 +212,7 @@ function cell(f){
   const owned=isOwned(f.id);
   return '<button class="cell '+(owned?'owned':'')+'" data-cell="'+esc(f.id)+'" aria-pressed="'+owned+'"'
     +' aria-label="No. '+f.num+' '+esc(dispName(f))+(owned?', collected':'')+'">'
-    +'<span class="fig"><img src="'+IMG+'/MUSCLEFigure'+f.id+'f_poster.png" alt="" loading="lazy" decoding="async"'
-    +' data-alt="'+IMG+'/MUSCLEFigure'+f.id+'ft.jpg"'
+    +'<span class="fig"><img src="'+thumb(f.id)+'" alt="" loading="lazy" decoding="async" draggable="false"'
     +' data-fallback="chain"></span>'
     +'<span class="num">'+f.num+'</span><span class="star">'+STAR+'</span></button>';
 }
@@ -154,14 +220,17 @@ function cell(f){
 // The responsive default stands until the user chooses; after that the choice
 // wins at every width and is remembered, because re-picking it on every visit
 // would be worse than the media query it replaced.
-const ZOOMS=[4,6];   // 8 and 10 were too cramped to read
-let posterCols=0;                       // 0 = follow the media queries
-try{ const z=+localStorage.getItem('muscle-zoom'); if(ZOOMS.indexOf(z)>=0) posterCols=z; }catch(e){}
+// A wide screen gets the printed sheet itself, 13 across; a phone gets 4 or 6
+// (8 and 10 were too cramped to read).
+const WALL=13;
+function zoomSteps(){return window.innerWidth>=1001?[6,WALL]:[4,6];}
+let posterCols=0;                       // 0 = follow the screen width
+try{ posterCols=+localStorage.getItem('muscle-zoom')||0; }catch(e){}
 
 function effectiveCols(){
-  if(posterCols) return posterCols;
+  if(zoomSteps().indexOf(posterCols)>=0) return posterCols;
   const w=window.innerWidth;
-  return w<=460?4:w<=720?6:w<=1000?8:10;
+  return w<=460?4:w<=720?6:w<=1000?8:WALL;
 }
 // A magnifier with + or - inside. The bare column count was accurate but not
 // self-explanatory — "4" does not tell you it is a control, let alone which way
@@ -178,12 +247,12 @@ const MAG=function(sign){
 };
 function applyZoom(){
   const g=$('grid'); if(!g) return;
-  if(posterCols) g.style.setProperty('--cols',posterCols);
-  else g.style.removeProperty('--cols');
+  const n=effectiveCols();
+  g.style.setProperty('--cols',n);
+  document.body.classList.toggle('wall',n===WALL&&view==='poster');
   const b=$('zoom');
   if(b){
-    const n=effectiveCols();
-    const out=n<Math.max.apply(null,ZOOMS);      // more columns still available
+    const out=n<Math.max.apply(null,zoomSteps());      // more columns still available
     b.innerHTML=MAG(out?'-':'+');
     b.dataset.dir=out?'out':'in';
     b.setAttribute('aria-label',out
@@ -191,24 +260,45 @@ function applyZoom(){
       : 'Zoom in \u2014 show fewer, larger figures');
   }
 }
-// Steps 4 -> 6 -> 8 -> 10 and wraps. One button rather than a pair: on a phone
-// two 44px targets in the corner is worse than one that cycles.
+// One button rather than a pair: on a phone two 44px targets in the corner is
+// worse than one that toggles.
 function stepZoom(){
-  const cur=effectiveCols();
-  let i=ZOOMS.indexOf(cur); if(i<0) i=0;
-  posterCols=ZOOMS[(i+1)%ZOOMS.length];
+  const z=zoomSteps();
+  let i=z.indexOf(effectiveCols()); if(i<0) i=0;
+  posterCols=z[(i+1)%z.length];
   try{ localStorage.setItem('muscle-zoom',String(posterCols)); }catch(e){}
   applyZoom();
   // The grid reflows first; measuring in the same frame reads the old height.
   requestAnimationFrame(function(){ renderBursts(); });
 }
 
-function renderPoster(){$('grid').innerHTML=figs.map(cell).join('');applyZoom();renderProgress();}
+// The notch holds the third stepped row open around the wordmark on the wall.
+function renderPoster(){
+  $('grid').innerHTML=figs.map(cell).join('')+'<i class="notch" aria-hidden="true"></i>';
+  applyZoom();renderProgress();
+}
+// Repaint ownership without rebuilding 236 pictures.
+function syncPoster(){
+  const cs=document.querySelectorAll('.cell');
+  for(let i=0;i<cs.length;i++){
+    const on=isOwned(cs[i].dataset.cell);
+    cs[i].classList.toggle('owned',on);cs[i].setAttribute('aria-pressed',String(on));
+  }
+  renderProgress();
+}
 function renderProgress(){
   const n=figs.filter(function(f){return isOwned(f.id);}).length;
   $('pCount').textContent=n;
   $('pBar').style.width=(n/TOTAL*100).toFixed(1)+'%';
-  $('pText').textContent='of '+TOTAL+' \u00b7 '+(TOTAL-n)+' to find';
+  clearTimeout(renderProgress.t);
+  $('pText').textContent=n?'of '+TOTAL+' \u00b7 '+(TOTAL-n)+' to find':'Tap each figure you own';
+}
+// Name the figure just tapped. The sheet shows only a number, and this is the
+// moment someone is looking at one and wondering which it is.
+function namePill(f,on){
+  renderProgress();
+  $('pText').textContent='#'+f.num+' '+dispName(f)+(on?' \u2605':' \u2014 cleared');
+  renderProgress.t=setTimeout(renderProgress,2600);
 }
 
 // Which numbers a search box entry selects, when it is a list or a range.
@@ -252,12 +342,15 @@ function colorClassOK(f){
 }
 
 function visible(){
-  const raw=($('search').value||'').trim();
-  const q=raw.toLowerCase();
+  // The box says "Search # or name", so "#80" has to work, and so does "080".
+  const raw=($('search').value||'').replace(/#/g,'').trim();
+  const q=raw.toLowerCase(), padded=/^0\d*$/.test(raw)&&+raw>0?+raw:0;
   const nums=parseNumSpec(raw);
   return figs.filter(function(f){
     if(nums){ if(!nums.has(f.num)) return false; }
-    else if(q&&!(String(f.num).indexOf(q)>=0||f.name.toLowerCase().indexOf(q)>=0||f.aka.toLowerCase().indexOf(q)>=0)) return false;
+    else if(padded){ if(f.num!==padded) return false; }
+    else if(q&&!(String(f.num).indexOf(q)>=0||f.name.toLowerCase().indexOf(q)>=0
+      ||f.aka.toLowerCase().indexOf(q)>=0||f.jp.indexOf(raw)>=0)) return false;
     if(filters.own==='owned'&&!isOwned(f.id)) return false;
     if(filters.own==='missing'&&isOwned(f.id)) return false;
     if(filters.own==='want'&&!isWanted(f.id)) return false;
@@ -265,7 +358,9 @@ function visible(){
     return true;
   });
 }
-function activeFilterCount(){return (filters.own!=='all'?1:0)+(filters.color?1:0)+(filters.cls?1:0)+(filters.scope==='mine'?1:0);}
+function activeFilterCount(){return (filters.own!=='all'?1:0)+(filters.color?1:0)+(filters.cls?1:0)
+  // Scope changes nothing until a color or class is picked, so it isn't one yet.
+  +(filters.scope==='mine'&&(filters.color||filters.cls)?1:0);}
 
 function listRow(f){
   const owned=isOwned(f.id),mine=ownedColors(f.id);
@@ -290,7 +385,7 @@ function listRow(f){
   const cols=Math.min(4,Math.max(1,f.colors.length));
   return '<button class="lrow '+(owned?'owned':'')+'" data-row="'+esc(f.id)+'">'
     +'<span class="lnum">'+f.num+'</span>'
-    +'<span class="lthumb"><img src="'+IMG+'/MUSCLEFigure'+f.id+'ft.jpg" alt="" loading="lazy" decoding="async" data-fallback="hide"></span>'
+    +'<span class="lthumb"><img src="'+thumb(f.id)+'" alt="" loading="lazy" decoding="async" data-fallback="chain"></span>'
     +'<span class="lmain"><span class="lname">'+((f.name||f.aka)?esc(dispName(f)):'<span class="dim">unnamed</span>')+'</span>'
     +(f.jp?'<span class="ljp" lang="ja">'+esc(f.jp)+'</span>':'')+'</span>'
     +'<span class="ldots" style="--dot-cols:'+cols+'">'+dots+'</span></button>';
@@ -300,9 +395,15 @@ function renderList(){
   fb.classList.toggle('on',n>0);
   fb.innerHTML='Filters'+(n?' <span class="badge">'+n+'</span>':'');
   $('listCount').textContent=rows.length+' of '+TOTAL+(n?' (filtered)':'');
-  $('rows').innerHTML=rows.length?rows.map(listRow).join(''):'<div class="empty">No matches.</div>';
+  $('rows').innerHTML=rows.length?rows.map(listRow).join(''):'<div class="empty">No figures match.<br><button class="btn" id="showAll">Show all '+TOTAL+'</button></div>';
 }
 
+function backupText(){
+  let t=0;try{t=+localStorage.getItem('muscle-backup')||0;}catch(e){}
+  if(!t) return 'Never backed up.';
+  const d=Math.floor((Date.now()-t)/864e5);
+  return 'Last backup '+(d<1?'today':d===1?'yesterday':d+' days ago')+'.';
+}
 function renderStats(){
   const owned=figs.filter(function(f){return isOwned(f.id);});
   const pct=(owned.length/TOTAL*100).toFixed(1);
@@ -330,6 +431,11 @@ function renderStats(){
     '<div class="bigstat"><div class="pct">'+pct+'%</div>'
     +'<div class="sub">'+owned.length+' of '+TOTAL+' sculpts \u00b7 '+(TOTAL-owned.length)+' to find</div>'
     +'<div class="meter"><i style="width:'+pct+'%"></i></div></div>'
+    +'<div class="sec">Show it off</div><div class="pair">'
+    +'<button class="btn gold" id="shareBtn">Share my poster</button>'
+    +'<button class="btn" id="wantShareBtn">Share want list</button></div>'
+    +'<div class="backup"><span>Your collection is saved only on this device. <b>'+backupText()+'</b></span>'
+    +'<button class="btn out" id="expBtn">Back up</button></div>'
     +'<div class="sec">Collection</div><div class="cards">'
     +'<div class="card"><b>'+owned.length+'</b><span>SCULPTS</span></div>'
     +'<div class="card"><b>'+variants+'</b><span>COLOR COPIES</span></div>'
@@ -440,15 +546,15 @@ function closeDetail(){
   activeFig=null;
   const d=$('detail'); if(d) d.remove();
   unlockScroll();
-  renderCurrent();
+  if(view==='poster') syncPoster(); else renderCurrent();
   revealLastSeen();
 }
 
 // Mark the row you just came from and, if it's off-screen (because you swiped
 // to a different figure), bring it into view.
 function revealLastSeen(){
-  if(!lastSeenId||view!=='list') return;
-  const row=document.querySelector('.lrow[data-row="'+lastSeenId+'"]');
+  if(!lastSeenId||view==='stats') return;
+  const row=document.querySelector(view==='list'?'.lrow[data-row="'+lastSeenId+'"]':'.cell[data-cell="'+lastSeenId+'"]');
   if(!row) return;
   row.classList.add('just-seen');
   const r=row.getBoundingClientRect();
@@ -484,7 +590,9 @@ function stepFigure(dir){
 function chipsHTML(f){
   const mine=ownedColors(f.id),want=wantColors(f.id);
   const list=detailTab==='own'?mine:want;
-  return f.colors.map(function(c){
+  // Anything logged in a color the catalog has since dropped still gets a chip,
+  // or it could never be cleared.
+  return f.colors.concat(mine,want).filter(function(c,i,a){return a.indexOf(c)===i;}).map(function(c){
     const on=list.indexOf(c)>=0;
     const alsoOwned=detailTab==='want'&&mine.indexOf(c)>=0;
     const k=(f.cls||{})[c];
@@ -512,7 +620,7 @@ function activeShot(f){
 
 // Repaint the tab, the chips and the hero WITHOUT rebuilding the overlay.
 // Rebuilding drops #detail and re-inserts it, which resets its scrollTop —
-// so switching to WANT, or logging a colour from halfway down the screen,
+// so switching to WANT, or logging a color from halfway down the screen,
 // threw you back to the top. The scroll position is the user's place in the
 // screen and nothing they didn't ask for should move it.
 function syncDetail(){
@@ -524,6 +632,7 @@ function syncDetail(){
     // A previous shot may have 404'd and been hidden by the fallback
     // listener; clear that state or the slot stays blank for a good image.
     img.dataset.upper=''; delete img.dataset.tried; img.style.display='';
+    img.parentNode.classList.remove('nophoto');
     img.setAttribute('src',shot.url); img.alt=dispName(f);
   }
   const hn=d.querySelector('.heroname'); if(hn) hn.textContent=shot.label;
@@ -545,7 +654,7 @@ function renderDetail(){
   const shots=shotsFor(f);
   const chips=chipsHTML(f);
   const active=activeShot(f);
-  const html='<div class="detail" id="detail"><div class="dtop">'
+  const html='<div class="detail" id="detail" role="dialog" aria-modal="true" aria-label="'+esc(dispName(f))+'"><div class="dtop">'
     +'<button class="back" id="dback" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>'
     +'<div class="dtitle"><b>'+esc(dispName(f))+'</b><span>No. '+f.num
     +((f.rarity&&f.rarity!=='common')?' \u00b7 '+esc(f.rarity):'')+'</span></div></div>'
@@ -554,7 +663,7 @@ function renderDetail(){
     +'<span class="heroname">'+esc(active.label)+'</span></div>'
     +'<div class="film">'+shots.map(function(s){
       return '<button class="'+(s.k===detailColor?'on':'')+'" data-shot="'+esc(s.k)+'">'
-        +'<img src="'+esc(s.url)+'" alt="'+esc(s.label)+'" loading="lazy" data-fallback="dim"></button>';
+        +'<img src="'+esc(s.url)+'" alt="'+esc(s.label)+'" loading="lazy" data-fallback="drop"></button>';
     }).join('')+'</div>'
     // The original name and the kana line are ALWAYS emitted, empty or not.
     // Only 114 of 236 figures carry a Japanese name and 24 a US release name,
@@ -575,10 +684,28 @@ function renderDetail(){
   document.body.insertAdjacentHTML('beforeend',html);
 }
 
-function closeSheet(){
+// Sheets sit in the browser history like the detail screen does. Without that,
+// Android's Back button — the natural way to dismiss one — left the app.
+let skipPop=false;
+function showSheet(html){
+  const had=!!$('sheetp');
+  $('toast').classList.remove('on');      // or it floats over the sheet's buttons
+  if(had) dropSheet();
+  lockScroll();
+  document.body.insertAdjacentHTML('beforeend','<div class="scrim" id="scrim"></div>'
+    +'<div class="sheet-p" id="sheetp" role="dialog" aria-modal="true" tabindex="-1"><div class="grab"></div>'+html+'</div>');
+  if(!had) history.pushState({sheet:1},'');
+  $('sheetp').focus({preventScroll:true});
+}
+function dropSheet(){
   const s=$('scrim');if(s)s.remove();
   const p=$('sheetp');if(p)p.remove();
   unlockScroll();
+}
+function closeSheet(){
+  if(!$('sheetp')) return;
+  dropSheet();
+  skipPop=true;history.back();
 }
 function scopeNote(){
   return filters.scope==='mine'
@@ -596,12 +723,10 @@ function syncFilters(){
 }
 
 function openFilters(){
-  lockScroll();
   function seg(name,val,label){
     return '<button class="chip '+(filters[name]===val?'on':'')+'" data-f="'+name+'" data-v="'+esc(val)+'">'+esc(label)+'</button>';
   }
-  document.body.insertAdjacentHTML('beforeend','<div class="scrim" id="scrim"></div>'
-    +'<div class="sheet-p" id="sheetp"><div class="grab"></div><div class="sh-h">Filters</div>'
+  showSheet('<div class="sh-h">Filters</div>'
     +'<div class="fld">Ownership</div><div class="chips">'
     +seg('own','all','All')+seg('own','owned','Owned')+seg('own','missing','Missing')+seg('own','want','Want list')+'</div>'
     +'<div class="fld">Color and class apply to</div><div class="chips">'
@@ -616,7 +741,7 @@ function openFilters(){
     +'<div class="fnote">Color and class are answered together \u2014 both must be true of the '
     +'SAME color, not of the figure in general.</div>'
     +'<button class="btn" id="clearF" style="margin-top:18px">Clear all filters</button>'
-    +'<button class="btn gold" id="doneF">Done</button></div>');
+    +'<button class="btn gold" id="doneF">Done</button>');
 }
 // Small outbound-link glyph. Inline rather than an <img> so it inherits
 // currentColor and costs no request — the settings sheet is opened rarely and
@@ -714,18 +839,19 @@ function wantSheet(){
 }
 
 function openSettings(){
-  lockScroll();
-  document.body.insertAdjacentHTML('beforeend','<div class="scrim" id="scrim"></div>'
-    +'<div class="sheet-p" id="sheetp"><div class="grab"></div>'
-    +'<div class="sh-h">Settings<button class="sh-x" id="closeS" aria-label="Close">'
+  showSheet('<div class="sh-h">Settings<button class="sh-x" id="closeS" aria-label="Close">'
     +'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '
     +'stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'
     +'<div class="fld">Your collection</div>'
     +'<button class="btn out" id="expBtn">Export collection</button>'
     +'<button class="btn in" id="impBtn">Import collection</button>'
     +'<input type="file" id="impFile" accept="application/json" hidden>'
+    +'<div class="fnote">Saved only on this device. '+backupText()+'</div>'
+    +'<div class="fld">Share</div>'
+    +'<button class="btn" id="shareBtn">Share my poster</button>'
+    +'<button class="btn want" id="wantShareBtn">Share want list as text</button>'
     +'<button class="btn want" id="wantBtn">Want list \u2192 printable sheet</button>'
-    +'<div class="fld">Catalog</div><button class="btn" id="reloadBtn">Reload catalog</button>'
+    +'<div class="fld">Catalog</div><button class="btn" id="reloadBtn">Reload catalog and pictures</button>'
     // Coffee lives with the links now — it is a destination like the rest, and a
     // lone solid yellow button below them read as a second "Done".
     +'<div class="fld">Links</div><div class="lnks">'
@@ -749,51 +875,195 @@ function openSettings(){
     +'<p class="abt">All 236 figures of the first-generation M.U.S.C.L.E. line. '
     +'A free, non-commercial fan project, not affiliated with Mattel or Bandai.'
     +'<br><span style="opacity:.7">Version '+APP_VERSION+'</span></p></div>'
-    +'<button class="btn gold" id="doneS" style="margin-top:16px">Done</button></div>');
+    +'<button class="btn gold" id="doneS" style="margin-top:16px">Done</button>');
 }
-function toast(msg){
+function toast(msg,ms){
   const t=$('toast');t.textContent=msg;t.classList.add('on');
-  clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('on');},1800);
+  clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('on');},ms||1800);
 }
 
+// ── sharing ────────────────────────────────────────────────────────────
+function wantText(){
+  const rows=figs.filter(function(f){return isWanted(f.id);});
+  if(!rows.length) return '';
+  return 'M.U.S.C.L.E. figures I\u2019m hunting:\n'+rows.map(function(f){
+    return '#'+f.num+' '+dispName(f)+' \u2014 '+wantColors(f.id).map(function(c){
+      const k=(f.cls||{})[c];return c+(k&&k!=='C'?' (class '+k+')':'');}).join(', ');
+  }).join('\n')+'\n\nmusclemen.app';
+}
+async function shareWants(){
+  const text=wantText();
+  if(!text){toast('Nothing on your want list yet. Open a figure and tap WANT.',3200);return;}
+  if(navigator.share&&matchMedia('(pointer:coarse)').matches){
+    try{await navigator.share({text:text});return;}
+    catch(e){if(e&&e.name==='AbortError') return;}
+  }
+  try{await navigator.clipboard.writeText(text);toast('Want list copied');}
+  catch(e){toast('Could not copy the list');}
+}
+function loadPic(src){
+  return new Promise(function(done){
+    const im=new Image();im.crossOrigin='anonymous';
+    im.onload=function(){done(im);};im.onerror=function(){done(null);};im.src=src;
+  });
+}
+// The whole sheet as one picture, laid out like the printed poster: 13 across,
+// the first three rows stepped around the wordmark, found figures lit up.
+async function drawPoster(){
+  const W=1150,k=W/836,H=Math.round(1284*k),cv=document.createElement('canvas');
+  cv.width=W;cv.height=H;const x=cv.getContext('2d');
+  const lw=512*k,lh=lw*943/1924,lx=160*k,ly=-12*k;
+  const art=await loadPic('data:image/svg+xml;charset=utf-8,'
+    +encodeURIComponent(posterArt(W,H,{cx:lx+lw/2,cy:ly+lh*.45,w:lw})));
+  if(art) x.drawImage(art,0,0,W,H);
+  const logo=await loadPic('images/muscle_burst.webp');
+  if(logo) x.drawImage(logo,lx,ly,lw,lh);
+  const pics=await Promise.all(figs.map(async function(f){
+    return (await loadPic(thumb(f.id)))||loadPic(IMG+'/MUSCLEFigure'+f.id+'f_poster.png');}));
+  try{await document.fonts.load('40px Anton');}catch(e){}
+  const slots=[];
+  for(let r=0;slots.length<figs.length;r++) for(let c=0;c<13;c++){
+    if(r<3&&c>r&&c<12-r) continue;
+    slots.push([30+c*60.4,38+r*57.1]);
+  }
+  const star=new Path2D('M12 2.4l2.95 6.1 6.65.92-4.85 4.63 1.2 6.6L12 17.5 6.05 20.65l1.2-6.6L2.4 9.42l6.65-.92z');
+  const S=46*k;let n=0;
+  figs.forEach(function(f,i){
+    const on=isOwned(f.id),X=slots[i][0]*k,Y=slots[i][1]*k;if(on) n++;
+    x.fillStyle='#060607';x.fillRect(X,Y,S,S);
+    if(pics[i]){x.globalAlpha=on?1:.3;x.drawImage(pics[i],X+S*.08,Y+S*.04,S*.84,S*.84);x.globalAlpha=1;}
+    x.lineWidth=2.2*k;x.strokeStyle=on?'#FFD700':'#6B5F45';x.strokeRect(X,Y,S,S);
+    x.fillStyle='#fff';x.font='italic '+Math.round(8.5*k)+'px Georgia,serif';x.fillText(f.num,X+3*k,Y+S-3.5*k);
+    const q=(on?13:8)*k;x.save();x.translate(X+S-q-2*k,Y+S-q-2*k);x.scale(q/24,q/24);
+    x.fillStyle=on?'#FFD700':'#fff';x.fill(star);x.restore();
+  });
+  x.fillStyle='#2A0E06';x.font=Math.round(30*k)+'px Anton,sans-serif';
+  const big=n+' of '+TOTAL;x.fillText(big,30*k,H-20*k);
+  const bw=x.measureText(big).width;
+  x.font='600 '+Math.round(14*k)+'px "Barlow Semi Condensed",sans-serif';x.fillText('figures found',30*k+bw+9*k,H-21*k);
+  x.fillStyle='#fff';x.textAlign='right';x.fillText('musclemen.app',806*k,H-21*k);
+  return {canvas:cv,n:n};
+}
+async function sharePoster(){
+  showSheet('<div class="sh-h">My poster</div><div class="pshot" id="pshot"><p>Building your poster\u2026</p></div>'
+    +'<div class="pair" id="pbtns" hidden><button class="btn gold" id="pShare">Share</button>'
+    +'<button class="btn" id="pSave">Save picture</button></div><button class="btn" id="doneF">Done</button>');
+  let r=null;
+  try{r=await drawPoster();}catch(e){}
+  const box=$('pshot');if(!box) return;                  // closed while drawing
+  const blob=r&&await new Promise(function(ok){try{r.canvas.toBlob(ok,'image/jpeg',.9);}catch(e){ok(null);}});
+  if(!blob){box.innerHTML='<p>Could not build the picture. Check your connection and try again.</p>';return;}
+  r.canvas.setAttribute('role','img');
+  r.canvas.setAttribute('aria-label','Your poster: '+r.n+' of '+TOTAL+' figures found');
+  box.textContent='';box.appendChild(r.canvas);
+  const file=new File([blob],'my-muscle-poster.jpg',{type:'image/jpeg'});
+  const can=!!(navigator.canShare&&navigator.canShare({files:[file]}));
+  $('pShare').hidden=!can;$('pSave').classList.toggle('gold',!can);$('pbtns').hidden=false;
+  // Sharing has to start from a fresh tap; by the time the picture is drawn the
+  // browser no longer counts the first one.
+  $('pShare').addEventListener('click',function(){
+    navigator.share({files:[file],text:r.n+' of '+TOTAL+' M.U.S.C.L.E. figures found'}).catch(function(){});});
+  $('pSave').addEventListener('click',function(){saveFile(blob,file.name);});
+}
+function saveFile(blob,name){
+  const a=document.createElement('a'),u=URL.createObjectURL(blob);
+  a.href=u;a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(u);},20000);
+}
+
+// ── poster art ─────────────────────────────────────────────────────────
+// The printed 1985 mail-away poster is ONE airbrushed scene, not scattered
+// starbursts: a cream-to-pink glow behind the wordmark, dark speed lines
+// fanning down out of it over mauve, a green burst cropped by the right edge a
+// third of the way down, and a huge fire burst climbing out of the bottom-left
+// corner. Drawn here as SVG from the poster's own proportions and sampled
+// colors, so it costs no download and stays sharp at any size.
+//
+// Coordinates are in units of the printed sheet, 836 x 1284. A phone's sheet
+// is up to ten times taller than that, so nothing is simply stretched: each
+// piece keeps its share of the HEIGHT, while its spikes scale with the WIDTH.
+//   W,H   size of the sheet in px
+//   logo  {cx,cy,w} — where the wordmark really is; the glow hugs it
+function posterArt(W,H,logo){
+  const U=836,V=1284,k=W/U,tall=Math.max(1,H/(V*k)),grow=Math.pow(tall,.36);
+  const n=function(v){return Math.round(v*10)/10;};
+  const poly=function(p){return 'M'+p.map(function(q){return n(q[0])+' '+n(q[1]);}).join('L')+'Z';};
+
+  // Speed lines. x = cx + slope * f(y): straight on the real proportions, and
+  // on a tall sheet easing toward vertical so the fan lasts the whole page.
+  const cx=logo.cx,y0=logo.cy+logo.w*.10,bend=1/(1+.55*Math.log(tall)),span=V*k;
+  const fx=function(s,y){return cx+s*span*Math.pow(Math.max(0,(y-y0)/(H-y0)),bend);};
+  const edge=function(s){const o=[];for(let i=0;i<=16;i++){const y=y0+(H-y0)*Math.pow(i/16,1.6);o.push([fx(s,y),y]);}return o;};
+  const RAYS=[[-2.5,.62],[-1.25,.2],[-.68,.13],[-.36,.075],[-.165,.075],[.03,.035],[.19,.085],[.335,.06],[.5,.1],[.98,.17],[2.2,.55]];
+  let rays='',lines='';
+  RAYS.forEach(function(r,i){
+    [1,.68,.36].forEach(function(f){          // nested bands read as a soft edge
+      rays+='<path d="'+poly(edge(r[0]-r[1]*f/2).concat(edge(r[0]+r[1]*f/2).reverse()))+'"/>';});
+    for(let j=0;j<5;j++){
+      const s=r[0]+r[1]*(((j*37+i*17)%50)/50-.5);
+      lines+='<path d="M'+edge(s).map(function(q){return n(q[0])+' '+n(q[1]);}).join('L')+'"/>';}
+  });
+
+  // Green burst: distances in from the right edge, and up/down from its middle.
+  const g=k*grow*(tall>1.6?1.15:1),gy=H*.366;
+  const green=poly([[-30,-150],[3,-130],[71,-78],[126,-123],[150,-68],[208,-85],[168,-32],[268,5],[162,28],
+    [186,120],[101,76],[-4,182],[-30,190]].map(function(q){return [W-q[0]*g,gy+q[1]*g];}));
+
+  // Fire burst: three spikes on top, then spikes down its right flank for as
+  // long as the sheet runs.
+  const f=k*grow,top=H*.497,fy=function(y){return top+(y-638)*f;};
+  const fire=[[-20,fy(850)],[0,fy(835)],[14,fy(772)],[82,fy(890)],[190,fy(638)],[262,fy(920)],[350,fy(800)],[366,fy(948)]];
+  const tips=[630,604,572,642,590],dips=[460,503,478,520,470],gap=[282,76,150,70,190],run=[75,76,84,72,80];
+  let y=775;fire.push([tips[0],fy(y)]);
+  for(let i=0;i<60;i++){
+    y+=gap[i%5]*(i===0?1:.95);fire.push([dips[i%5],fy(y)]);if(fy(y)>H+40) break;
+    y+=run[i%5];fire.push([tips[(i+1)%5],fy(y)]);if(fy(y)>H+40) break;
+  }
+  fire.push([fire[fire.length-1][0],H+60],[-20,H+60]);
+  const fireD=poly(fire.map(function(q){return [q[0]*k,q[1]];}));
+  const sw=n(6.5*k*Math.min(grow,1.7));
+
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="'+n(W)+'" height="'+n(H)+'" viewBox="0 0 '+n(W)+' '+n(H)+'" preserveAspectRatio="none">'
+   +'<defs>'
+   +'<linearGradient id="paBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8F627B"/><stop offset=".2" stop-color="#A0708A"/>'
+     +'<stop offset=".42" stop-color="#97698A"/><stop offset=".56" stop-color="#7C4F74"/><stop offset=".74" stop-color="#63395F"/><stop offset="1" stop-color="#563659"/></linearGradient>'
+   +'<linearGradient id="paEdge"><stop offset="0" stop-color="#2A1D30" stop-opacity=".5"/><stop offset=".17" stop-color="#2A1D30" stop-opacity="0"/>'
+     +'<stop offset=".84" stop-color="#2A1D30" stop-opacity="0"/><stop offset="1" stop-color="#2A1D30" stop-opacity=".5"/></linearGradient>'
+   +'<linearGradient id="paRay" gradientUnits="userSpaceOnUse" x1="0" y1="'+n(y0)+'" x2="0" y2="'+n(H)+'"><stop offset="0" stop-color="#2C2134" stop-opacity="0"/>'
+     +'<stop offset="'+(.16/Math.sqrt(tall)).toFixed(3)+'" stop-color="#2C2134" stop-opacity=".2"/><stop offset=".45" stop-color="#271D2F" stop-opacity=".33"/><stop offset="1" stop-color="#231A2B" stop-opacity=".36"/></linearGradient>'
+   +'<radialGradient id="paGlow" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate('+n(logo.cx)+' '+n(logo.cy)+') scale('+n(logo.w*.63)+' '+n(logo.w*.43)+')">'
+     +'<stop offset="0" stop-color="#FFF8EE"/><stop offset=".5" stop-color="#FFEBDD"/><stop offset=".66" stop-color="#FCBDB2" stop-opacity=".95"/>'
+     +'<stop offset=".82" stop-color="#E08F98" stop-opacity=".6"/><stop offset="1" stop-color="#C47A8C" stop-opacity="0"/></radialGradient>'
+   +'<linearGradient id="paGreen" x1="0" y1=".2" x2="1" y2=".6"><stop offset="0" stop-color="#4C8A44"/><stop offset=".45" stop-color="#58984A"/><stop offset="1" stop-color="#93BB6E"/></linearGradient>'
+   +'<radialGradient id="paFire" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 '+n(H)+') scale('+n(W*.62)+' '+n(H*.27)+')">'
+     +'<stop offset="0" stop-color="#FDBA3C"/><stop offset=".42" stop-color="#FCB038"/><stop offset=".66" stop-color="#F68A31"/><stop offset=".84" stop-color="#DB572D"/><stop offset="1" stop-color="#BC3C2E"/></radialGradient>'
+   +'</defs>'
+   +'<rect width="100%" height="100%" fill="url(#paBase)"/>'
+   +'<g fill="url(#paRay)">'+rays+'</g>'
+   +'<g fill="none" stroke="url(#paRay)" stroke-width="'+n(Math.max(1,1.5*k))+'">'+lines+'</g>'
+   +'<rect width="100%" height="100%" fill="url(#paEdge)"/>'
+   +'<rect width="100%" height="'+n(logo.cy+logo.w*.45)+'" fill="url(#paGlow)"/>'
+   +'<path d="'+green+'" fill="url(#paGreen)" stroke="#8CC878" stroke-width="'+n(4*k*Math.min(grow,1.7))+'" stroke-miterlimit="12"/>'
+   +'<path d="'+fireD+'" fill="url(#paFire)" stroke="#EC7430" stroke-width="'+sw+'" stroke-miterlimit="12"/>'
+   +'</svg>';
+}
+
+let artKey='';
+// .bursts is stretched over the whole page by CSS, so this only has to redraw
+// when that box really changes. Mobile browsers fire resize every time the URL
+// bar slides away, and rebuilding on each one made scrolling stutter.
 function renderBursts(){
-  if(!document.body.classList.contains('v-poster')){
-    $('bursts').innerHTML='';
-    $('bursts').style.height='';
-    $('field').style.height='';   // else the tall poster field pads the page
-    return;
-  }
-  // Clear our own layers BEFORE measuring. They are absolutely positioned but
-  // their explicit heights still count toward document height, so measuring
-  // with last render's values left in place meant the page could only ever grow
-  // — zooming out to a shorter grid left thousands of px of dead space below it.
-  const bs=$('bursts'), fl=$('field');
-  bs.style.height=''; fl.style.height='';
-  void document.body.offsetHeight;            // force the reflow before reading
-  const h=document.body.scrollHeight||3000,W=window.innerWidth||430;
-  const out=[],imgs=['red_star.png','green_star.png'];
-  const heroSize=Math.round(W*1.45);
-  // NOT class "hero" — that is the detail screen's image frame, and this layer
-  // would inherit its black background, cream border, 1:1 aspect-ratio and
-  // position:relative, painting a rotated dark square across the poster field.
-  out.push('<div class="burst burst-hero" style="top:'+Math.round(h*0.62)+'px;left:'+Math.round(-heroSize*0.05)
-    +'px;width:'+heroSize+'px;opacity:.5;transform:rotate(-12deg)"><img src="'+IMG+'/red_star.png" alt=""></div>');
-  let y=620,i=0;
-  while(y<h-200){
-    if(Math.abs(y-h*0.62)>=heroSize*0.42){
-      const size=190+((i*67)%220),off=-(size*(0.05+((i*31)%6)/100));
-      out.push('<div class="burst" style="top:'+Math.round(y)+'px;'+(i%2===0?'left':'right')+':'+Math.round(off)
-        +'px;width:'+size+'px;opacity:'+(0.38+((i*13)%22)/100).toFixed(2)
-        +';transform:rotate('+(((i*47)%60)-30)+'deg)"><img src="'+IMG+'/'+imgs[i%2]+'" alt=""></div>');
-    }
-    y+=420+((i*97)%320);i++;
-  }
-  $('bursts').innerHTML=out.join('');
-  $('bursts').style.height=h+'px';
-  $('field').style.height=h+'px';
+  const el=$('bursts');
+  if(view!=='poster'){el.innerHTML='';artKey='';return;}
+  const W=el.clientWidth,H=el.clientHeight,im=document.querySelector('.masthead img');
+  if(!W||!H||!im) return;
+  const a=im.getBoundingClientRect(),o=el.getBoundingClientRect();
+  const key=[W,H,Math.round(a.width)].join();
+  if(key===artKey) return;
+  artKey=key;
+  el.innerHTML=posterArt(W,H,{cx:a.left+a.width/2-o.left,cy:a.top+a.height*.45-o.top,w:a.width});
 }
 
-function setView(v,skipStore){
+function setView(v){
   view=v;
   document.body.className='v-'+v;
   ['poster','list','stats'].forEach(function(k){$('v-'+k).classList.toggle('on',k===v);});
@@ -801,8 +1071,8 @@ function setView(v,skipStore){
   for(let i=0;i<kids.length;i++) kids[i].classList.toggle('on',kids[i].dataset.view===v);
   if(v==='list') renderList();
   if(v==='stats') renderStats();
-  if(v==='poster'){renderPoster();requestAnimationFrame(function(){setTimeout(renderBursts,50);});}
-  else renderBursts();   // clears the burst layer AND the stretched field
+  if(v==='poster') renderPoster();
+  renderBursts();        // draws the art, or clears it off the poster
   jumpTo(0);
 }
 function renderCurrent(){
@@ -811,7 +1081,36 @@ function renderCurrent(){
   else renderStats();
 }
 
+// ── hold a poster cell to open it ──────────────────────────────────────
+// Tap stays the one-touch star. Before this the sheet had no way at all to
+// show a name or log a color: you had to find the same figure in the list.
+let hold=null,held=false;
+function dropHold(){if(hold){clearTimeout(hold.t);hold=null;}}
+document.addEventListener('pointerdown',function(e){
+  dropHold();held=false;
+  const c=e.target.closest&&e.target.closest('[data-cell]');
+  if(!c||e.button||activeFig) return;
+  hold={x:e.clientX,y:e.clientY,t:setTimeout(function(){
+    hold=null;held=true;noteHint();
+    try{if(navigator.vibrate)navigator.vibrate(18);}catch(err){}
+    openDetail(c.dataset.cell);},480)};
+});
+document.addEventListener('pointermove',function(e){
+  if(hold&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>10) dropHold();});
+['pointerup','pointercancel','scroll'].forEach(function(t){document.addEventListener(t,dropHold,{passive:true});});
+// Right-click does the same with a mouse. On Android this event IS the long
+// press, so the default image menu has to be suppressed either way.
+document.addEventListener('contextmenu',function(e){
+  const c=e.target.closest&&e.target.closest('[data-cell]');
+  if(!c) return;
+  e.preventDefault();dropHold();
+  if(!activeFig){held=e.pointerType==='touch';noteHint();openDetail(c.dataset.cell);}
+});
+function noteHint(){try{localStorage.setItem('muscle-hint','1');}catch(e){}}
+function hinted(){try{return !!localStorage.getItem('muscle-hint');}catch(e){return true;}}
+
 document.addEventListener('click',function(e){
+  if(held){held=false;e.preventDefault();return;}      // the finger lifting after a hold
   const nav=e.target.closest('#nav button');
   if(nav){setView(nav.dataset.view);return;}
 
@@ -820,7 +1119,8 @@ document.addEventListener('click',function(e){
     togglePosterOwn(c.dataset.cell);
     const on=isOwned(c.dataset.cell);
     c.classList.toggle('owned',on);c.setAttribute('aria-pressed',String(on));
-    renderProgress();
+    namePill(figById(c.dataset.cell),on);
+    if(on&&!saveColl.failed&&!hinted()){noteHint();toast('Star filled. Hold any figure for its name, colors and class.',4200);}
     try{if(navigator.vibrate)navigator.vibrate(8);}catch(err){}
     return;
   }
@@ -848,26 +1148,52 @@ document.addEventListener('click',function(e){
   if(fx){filters[fx.dataset.f]=fx.dataset.v;syncFilters();renderList();return;}
   
   if(e.target.closest('#clearF')){filters={own:'all',color:'',cls:'',scope:'catalog'};closeSheet();renderList();return;}
+  if(e.target.closest('#showAll')){filters={own:'all',color:'',cls:'',scope:'catalog'};$('search').value='';renderList();return;}
   if(e.target.closest('#doneF')||e.target.closest('#doneS')||e.target.closest('#closeS')||e.target.id==='scrim'){closeSheet();return;}
 
+  if(e.target.closest('#shareBtn')){sharePoster();return;}
+  if(e.target.closest('#wantShareBtn')){shareWants();return;}
   if(e.target.closest('#wantBtn')){closeSheet();wantSheet();return;}
   if(e.target.closest('#expBtn')){
-    const blob=new Blob([JSON.stringify(coll,null,1)],{type:'application/json'});
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-    a.download='muscle-collection-'+new Date().toISOString().slice(0,10)+'.json';a.click();
+    saveFile(new Blob([JSON.stringify(coll,null,1)],{type:'application/json'}),
+      'muscle-collection-'+new Date().toISOString().slice(0,10)+'.json');
+    try{localStorage.setItem('muscle-backup',String(Date.now()));}catch(err){}
+    if(view==='stats') renderStats();
     toast('Collection exported');return;
   }
   if(e.target.closest('#impBtn')){$('impFile').click();return;}
-  if(e.target.closest('#reloadBtn')){location.reload();return;}
+  const im=e.target.closest('[data-imp]');
+  if(im){finishImport(im.dataset.imp==='merge'?mergeColl(coll,pending):pending);return;}
+  if(e.target.closest('#reloadBtn')){
+    if(!navigator.onLine){toast('You are offline \u2014 keeping the saved copy.',2600);return;}
+    // Drops the saved pictures too: they are kept for a day before the app looks
+    // for a newer one, and this button is how you skip that wait.
+    const go=function(){location.reload();};
+    if(window.caches) caches.delete('muscle-images').then(go,go); else go();
+    return;
+  }
 });
 
+let pending=null;
+function finishImport(next){
+  coll=next;pending=null;saveColl();closeSheet();renderCurrent();toast('Collection imported');
+}
 document.addEventListener('change',async function(e){
-  if(e.target.id==='impFile'&&e.target.files&&e.target.files[0]){
-    try{
-      const data=JSON.parse(await e.target.files[0].text());
-      if(data&&typeof data==='object'){coll=data;saveColl();closeSheet();renderCurrent();toast('Collection imported');}
-    }catch(err){toast('Could not read that file');}
-  }
+  if(e.target.id!=='impFile'||!e.target.files||!e.target.files[0]) return;
+  const file=e.target.files[0];e.target.value='';
+  let data=null;
+  try{data=cleanColl(JSON.parse(await file.text()));}catch(err){}
+  if(!data){toast('That is not a collection backup. Nothing was changed.',3600);return;}
+  const a=tally(data),b=tally(coll);
+  if(!b.own&&!b.want){finishImport(data);return;}
+  // Import overwrites the only copy there is, so it never does that unasked.
+  pending=data;
+  showSheet('<div class="sh-h">Import collection</div>'
+    +'<div class="creds"><p>The file has <b>'+a.own+' owned</b> and <b>'+a.want+' wanted</b>.</p>'
+    +'<p>This device has <b>'+b.own+' owned</b> and <b>'+b.want+' wanted</b>.</p></div>'
+    +'<button class="btn gold" data-imp="merge">Combine both</button>'
+    +'<button class="btn in" data-imp="replace">Replace what is on this device</button>'
+    +'<button class="btn" id="doneF">Cancel</button>');
 });
 // Swipe across the detail screen to walk the set. Ignored on the filmstrip
 // (it scrolls horizontally itself) and on anything that scrolls sideways.
@@ -891,6 +1217,7 @@ document.addEventListener('touchend',function(e){
 
 // Arrow keys do the same thing on a desktop.
 document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'&&$('sheetp')){closeSheet();return;}
   if(!activeFig) return;
   if(e.key==='ArrowRight') stepFigure(1);
   else if(e.key==='ArrowLeft') stepFigure(-1);
@@ -898,20 +1225,27 @@ document.addEventListener('keydown',function(e){
 });
 
 $('search').addEventListener('input',renderList);
-window.addEventListener('popstate',function(){if(activeFig) closeDetail();});
-let rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(renderBursts,200);});
-// The burst layer is sized from the document height, so anything that lands
-// late (art, a font swap) has to re-trigger it. The wordmark's height is
-// reserved in CSS so this should be a no-op — it is here so a future asset
-// without a reserved box can't quietly reintroduce the seam.
-window.addEventListener('load',function(){renderBursts();});
+window.addEventListener('popstate',function(){
+  if(skipPop){skipPop=false;return;}
+  if($('sheetp')) dropSheet(); else if(activeFig) closeDetail();
+});
+let rt,lastW=window.innerWidth;
+window.addEventListener('resize',function(){
+  clearTimeout(rt);rt=setTimeout(function(){
+    if(window.innerWidth!==lastW){lastW=window.innerWidth;if(view==='poster') applyZoom();}
+    renderBursts();},200);
+});
+// Anything else that changes the page's size (a font swap, late art) redraws too.
+if(window.ResizeObserver) new ResizeObserver(function(){renderBursts();}).observe($('bursts'));
+window.addEventListener('storage',function(e){if(e.key===COLL_KEY||e.key===null) refreshFromStorage();});
+document.addEventListener('visibilitychange',function(){if(!document.hidden) refreshFromStorage();});
 
 // ── image fallbacks ───────────────────────────────────────────────
 // The CSP blocks inline handlers, and 'error' does not bubble, so this
 // listens in the capture phase. data-fallback says what to do:
-//   chain → poster cell: try the 'ft' thumbnail, then the keshi ghost
-//   hide  → drop the image out of the layout
-//   dim   → keep the slot but fade it (filmstrip)
+//   chain → poster cell, list thumb: .webp → .png → 'ft' photo → keshi ghost
+//   hide  → drop the image out of the layout (the detail hero says "No photo yet")
+//   drop  → remove the whole filmstrip button; an empty frame helps nobody
 // A few files in the repo use an uppercase .JPG, so every mode retries
 // that once before giving up — GitHub Pages is case-sensitive.
 document.addEventListener('error',function(e){
@@ -921,6 +1255,7 @@ document.addEventListener('error',function(e){
     t.dataset.upper='1'; t.src=t.src.replace(/\.jpg$/i,'.JPG'); return;
   }
   const mode=t.dataset.fallback;
+  if(/f_poster\.webp$/.test(t.src)){ t.src=t.src.replace(/\.webp$/,'.png'); return; }
   if(mode==='chain'){
     if(!t.dataset.tried){
       t.dataset.tried='1'; t.dataset.upper='';
@@ -931,8 +1266,12 @@ document.addEventListener('error',function(e){
     if(t.parentNode) t.replaceWith(g);
     return;
   }
-  if(mode==='hide'){ t.style.display='none'; return; }
-  if(mode==='dim'){ t.style.opacity='.15'; return; }
+  if(mode==='hide'){
+    t.style.display='none';
+    if(t.parentNode.classList.contains('hero')) t.parentNode.classList.add('nophoto');
+    return;
+  }
+  if(mode==='drop'){ const b=t.closest('button'); if(b) b.hidden=true; return; }
 },true);
 
 // ── service worker ────────────────────────────────────────────────
@@ -941,8 +1280,22 @@ if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').catch(function(){});
   });
   navigator.serviceWorker.addEventListener('message',function(e){
-    if(e.data&&e.data.type==='UPDATE_AVAILABLE') toast('Update ready \u2014 reopen to apply');
+    if(e.data&&e.data.type==='UPDATE_AVAILABLE') toast('Update ready \u2014 reopen to apply',4000);
   });
+  // Save the whole sheet for offline use: about 1.5MB, once, after things have
+  // settled. "Works offline" used to mean "whatever you had already scrolled
+  // past", which is no help in a hall with no signal.
+  navigator.serviceWorker.ready.then(function(){setTimeout(savePictures,5000);});
+}
+async function savePictures(){
+  if(!window.caches||!navigator.onLine||(navigator.connection&&navigator.connection.saveData)) return;
+  if(!navigator.serviceWorker.controller) return;
+  try{
+    const cache=await caches.open('muscle-images'),todo=[];
+    for(let i=0;i<figs.length;i++) if(!await cache.match(thumb(figs[i].id))) todo.push(thumb(figs[i].id));
+    const next=async function(){while(todo.length){try{await fetch(todo.shift());}catch(e){return;}}};
+    await Promise.all([next(),next(),next()]);
+  }catch(e){}
 }
 
 (async function init(){
@@ -952,5 +1305,6 @@ if('serviceWorker' in navigator){
   // one exception: the poster is a phone-shaped artifact and a wide screen
   // carries far more in list form. Deliberately NOT remembered — a single tap
   // on List used to pin the app to it permanently.
-  setView(window.innerWidth>=1001?'list':'poster',true);
+  history.scrollRestoration='manual';
+  setView(window.innerWidth>=1001?'list':'poster');
 })();

@@ -3,16 +3,20 @@
 // ────────────────────────────────────────────────────────────────────
 // Offline-first PWA cache. Bump CACHE on every release (keep it in step
 // with APP_VERSION in js/app.js). Strategy:
-//   • app shell + local assets → cache-first, populated on install
-//   • figure images (raw.githubusercontent) → stale-while-revalidate
-//   • figure art (raw.githubusercontent) → stale-while-revalidate
-//   • navigations → serve cached index.html (SPA shell)
+//   • app shell + local assets → cache-first, populated on install. That
+//     includes index.html, so the page and its script are always one version
+//   • figure pictures (raw.githubusercontent) → cache-first, rechecked daily
+//   • the catalog → network-first, saved copy after 2.5s or offline
 // A new worker signals clients (UPDATE_AVAILABLE) so the app can refresh.
 // ════════════════════════════════════════════════════════════════════
 
-const VERSION = '3.9';
+const VERSION = '4.0';
 const CACHE = `muscle-v${VERSION}`;
-const RUNTIME = `muscle-runtime-v${VERSION}`;
+// Pictures outlive releases on purpose. This cache used to carry the version in
+// its name too, so every update threw away every picture on the phone.
+const IMAGES = 'muscle-images';
+const DAY = 24 * 60 * 60 * 1000;
+const MAX_PICTURES = 900;
 
 // Local app shell — everything needed to boot offline.
 const CORE = [
@@ -28,16 +32,10 @@ const CORE = [
   'fonts/barlow-600.woff2',
   'fonts/barlow-700.woff2',
   'js/app.js',
-  'images/icon.png',
-  'images/icon-maskable-1024.png',
-  // Poster furniture — the sheet looks broken without these offline.
-  'images/muscle_burst.png',
-  'images/muscle_logo.png',
-  'images/red_star.png',
-  'images/green_star.png',
-  // Stats furniture. 439KB, in line with the rest, and the stats page has a
-  // hole at the top without it.
-  'images/kinnikuman.png',
+  // App artwork, loaded from this origin so these copies are the ones used.
+  'images/muscle_burst.webp',
+  'images/muscle_logo.webp',
+  'images/kinnikuman.webp',
 ];
 
 self.addEventListener('install', event => {
@@ -56,26 +54,57 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter(k => k !== CACHE && k !== RUNTIME)
+      .filter(k => k !== CACHE && k !== IMAGES)
       .map(k => caches.delete(k)));
     await self.clients.claim();
-    // Tell open tabs a new version is live.
+    // Tell open tabs a new version is live — but not on a first visit, when
+    // there was no older version to update from.
+    if (!keys.some(k => k.startsWith('muscle-v') && k !== CACHE)) return;
     const clients = await self.clients.matchAll({ type: 'window' });
     for (const client of clients) client.postMessage({ type: 'UPDATE_AVAILABLE', version: VERSION });
   })());
 });
 
-const isImage = url => url.hostname === 'raw.githubusercontent.com';
-const isFont = url => url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
+const isRaw = url => url.hostname === 'raw.githubusercontent.com';
 
-async function staleWhileRevalidate(request) {
-  const cache = await caches.open(RUNTIME);
-  const cached = await cache.match(request);
-  const network = fetch(request).then(res => {
-    if (res && (res.ok || res.type === 'opaque')) cache.put(request, res.clone()).catch(() => {});
+// Fetched with CORS rather than as the opaque response an <img> would get.
+// Browsers charge several MB of quota for each opaque entry, however small, and
+// a canvas can't use one. The timestamp is ours; the Date header isn't readable.
+async function fetchPicture(cache, url) {
+  const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+  if (!res.ok) return res;
+  const headers = { 'Content-Type': res.headers.get('Content-Type') || '', 'X-Cached-At': String(Date.now()) };
+  const copy = new Response(await res.blob(), { headers });
+  await cache.put(url, copy.clone()).catch(() => {});
+  return copy;
+}
+async function picture(event) {
+  const url = event.request.url;
+  const cache = await caches.open(IMAGES);
+  const hit = await cache.match(url);
+  if (hit) {
+    if (Date.now() - Number(hit.headers.get('X-Cached-At') || 0) > DAY)
+      event.waitUntil(fetchPicture(cache, url).then(() => trim(cache)).catch(() => {}));
+    return hit;
+  }
+  try { return await fetchPicture(cache, url); }
+  catch { return Response.error(); }
+}
+// Oldest first, but never the small poster copies — those are the offline sheet.
+async function trim(cache) {
+  const big = (await cache.keys()).filter(r => !/\.(webp|json)$/.test(r.url));
+  await Promise.all(big.slice(0, Math.max(0, big.length - MAX_PICTURES)).map(r => cache.delete(r)));
+}
+async function catalog(request) {
+  const cache = await caches.open(IMAGES);
+  const net = fetch(request.url, { mode: 'cors', credentials: 'omit', cache: 'no-cache' }).then(async res => {
+    if (!res.ok) throw new Error('http');
+    await cache.put(request.url, res.clone());
     return res;
-  }).catch(() => null);
-  return cached || network || fetch(request).catch(() => new Response('', { status: 504 }));
+  });
+  const hit = await cache.match(request.url);
+  if (!hit) return net.catch(() => Response.error());
+  return Promise.race([net.catch(() => hit), new Promise(r => setTimeout(() => r(hit), 2500))]);
 }
 
 async function cacheFirst(request) {
@@ -98,20 +127,26 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
 
-  // SPA navigations: serve the cached shell, fall back to network.
   if (request.mode === 'navigate') {
+    // Only the app itself. deploy.html, the editor and poster.html are separate
+    // pages and always come from the network.
+    const root = new URL('./', self.location).pathname;
+    const shell = url.pathname === root || url.pathname === root + 'index.html';
     event.respondWith((async () => {
-      try {
-        return await fetch(request);
-      } catch {
-        return (await caches.match('index.html')) || (await caches.match('./')) ||
-          new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+      const saved = await caches.match('index.html');
+      if (shell && saved) return saved;
+      try { return await fetch(request); }
+      catch {
+        return saved || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
       }
     })());
     return;
   }
 
-  if (isImage(url) || isFont(url)) { event.respondWith(staleWhileRevalidate(request)); return; }
+  if (isRaw(url)) {
+    event.respondWith(/\.json$/.test(url.pathname) ? catalog(request) : picture(event));
+    return;
+  }
   if (url.origin === self.location.origin) { event.respondWith(cacheFirst(request)); return; }
 });
 
