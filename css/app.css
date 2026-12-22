@@ -19,8 +19,8 @@
     --panel: rgba(10, 5, 14, .88);
     --panel-2: rgba(18, 10, 24, .97);
     --line: rgba(242, 217, 138, .30);
-    --font: 'Barlow Semi Condensed', system-ui, -apple-system, sans-serif;
-    --disp: 'Anton', 'Arial Narrow', sans-serif;
+    --font: 'Barlow Semi Condensed', 'Barlow Semi Condensed Fallback', system-ui, -apple-system, sans-serif;
+    --disp: 'Anton', 'Anton Fallback', 'Arial Narrow', sans-serif;
     --jp: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
     --safe-b: env(safe-area-inset-bottom, 0px);
     --safe-t: env(safe-area-inset-top, 0px);
@@ -249,7 +249,9 @@
   .backup { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 11px 13px; border-radius: 11px;
             background: var(--panel); border: 1px solid var(--line); font-size: 13.5px; line-height: 1.4; color: var(--ink-2); }
   .backup span { flex: 1; }
-  .backup b { color: var(--keyline); }
+  /* Two fixed lines: free-flowing text wrapped differently once Barlow arrived
+     and shoved the rest of the page. */
+  .backup b { color: var(--keyline); display: block; white-space: nowrap; }
   .backup .btn { width: auto; margin: 0; padding-left: 16px; padding-right: 16px; flex: none; white-space: nowrap; }
   .pshot { margin: 4px 0 12px; text-align: center; color: var(--ink-2); }
   .pshot p { padding: 60px 20px; }
@@ -257,7 +259,10 @@
   .sheet-p:focus { outline: none; }
   .empty .btn { max-width: 260px; margin: 16px auto 0; }
 
-  .stats { padding-top: 10px; padding-bottom: 6px; }
+  /* Fixed line heights, here and on .sec, .btn and .card b, at the sizes Barlow
+     and Anton give anyway. Left at `normal`, every line changed height when the
+     fonts arrived and the whole page slid down. */
+  .stats { padding-top: 10px; padding-bottom: 6px; line-height: 1.2; }
   .stats > *:last-child { margin-bottom: 0; }
 
   /* ── stats hero: the ring artwork ───────────────────────────────────────
@@ -302,7 +307,7 @@
   /* This one card lands on the ropes, so it is fully opaque — the shared
      --panel is 88% and the silver rope would show through the figure. */
   #statsBody > .bigstat:first-child { background: #0A050E; }
-  .sec { font-family: var(--disp); font-size: 15px; letter-spacing: .8px; color: var(--keyline);
+  .sec { font-family: var(--disp); font-size: 15px; line-height: 23px; letter-spacing: .8px; color: var(--keyline);
          margin: 20px 0 10px; text-transform: uppercase; }
   .sec:first-child { margin-top: 6px; }
   .bigstat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 16px; }
@@ -314,7 +319,7 @@
   .cards { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
           padding: 12px 10px; text-align: center; }
-  .card b { display: block; font-family: var(--disp); font-size: 24px; color: var(--star-full); }
+  .card b { display: block; font-family: var(--disp); font-size: 24px; line-height: 36px; color: var(--star-full); }
   .card span { font-size: 11px; color: var(--ink-3); font-weight: 600; }
   .cbar { display: flex; align-items: center; gap: 9px; margin-bottom: 7px; }
   .cbar .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.4); }
@@ -401,7 +406,7 @@
   .sh-h { font-family: var(--disp); font-size: 18px; letter-spacing: .6px; margin-bottom: 4px; }
   .fld { font-size: 11px; letter-spacing: 1px; color: var(--ink-3); text-transform: uppercase;
          font-weight: 700; margin: 16px 0 8px; }
-  .btn { width: 100%; padding: 12px; border-radius: 10px; cursor: pointer; margin-bottom: 8px;
+  .btn { width: 100%; padding: 12px; line-height: 23px; border-radius: 10px; cursor: pointer; margin-bottom: 8px;
          font-family: var(--disp); font-size: 15px; letter-spacing: .5px; background: var(--panel);
          border: 1px solid var(--line); color: var(--ink); }
   .btn.gold { background: var(--star-full); border-color: var(--star-full); color: #1A1206; }
@@ -468,7 +473,7 @@
          border-top: 1px solid var(--line); }
   .nav button { flex: 1; background: none; border: 0; cursor: pointer; color: var(--ink-3);
                 display: flex; flex-direction: column; align-items: center; justify-content: center;
-                gap: 3px; font-family: var(--disp); font-size: 11px; letter-spacing: .8px; }
+                gap: 3px; font-family: var(--disp); font-size: 11px; line-height: 17px; letter-spacing: .8px; }
   .nav button.on { color: var(--star-full); }
   .nav svg { width: 21px; height: 21px; }
 
@@ -484,7 +489,7 @@
               border: 1px solid var(--line); backdrop-filter: blur(8px);
               box-shadow: 0 6px 22px rgba(0,0,0,.5); }
   body:not(.v-poster) .progress { display: none; }
-  .progress b { font-family: var(--disp); font-size: 19px; color: var(--star-full); }
+  .progress b { font-family: var(--disp); font-size: 19px; line-height: 28px; color: var(--star-full); }
   .progress .bar { flex: 1; height: 7px; border-radius: 99px; background: rgba(0,0,0,.5); overflow: hidden; }
   .progress .bar i { display: block; height: 100%; border-radius: 99px;
                      background: linear-gradient(90deg,#FF6600,var(--star-full)); transition: width .4s; }

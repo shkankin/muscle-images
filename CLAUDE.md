@@ -146,9 +146,9 @@ Install Playwright **outside the repo** and point `NODE_PATH` at its
 | `scroll-and-highlight.js` | 19 | default view, detail contrast, body scroll lock, return highlight |
 | `ownership-modes.js` | 25 | OWN/WANT never flips on its own, scroll restore, filters, number search |
 | `detail-stability.js` | 34 | scroll survives tab/chip/shot taps, button placement, poster legibility |
-| `safety-and-sharing.js` | 72 | import, tabs, failed saves, search, Back/Escape, hold-to-open, poster undo, desktop wall, sharing, offline, updates |
+| `safety-and-sharing.js` | 77 | import, tabs, failed saves, search, Back/Escape, hold-to-open, poster undo, desktop wall, sharing, offline, updates |
 
-**346 checks. All must pass before shipping.** Ports don't clash, so all eight
+**351 checks. All must pass before shipping.** Ports don't clash, so all eight
 can run at once — under 30 seconds on a desktop. If one fails that way, re-run
 it alone before believing it; the suites use fixed waits.
 
@@ -459,6 +459,12 @@ Pictures are checked for a newer copy at most daily; *Reload catalog and picture
 skips the wait. They are fetched with CORS — an opaque copy is charged megabytes
 of quota and can't be drawn on the share canvas.
 
+**Late fonts move things.** Anton is about 1.5 times its size tall and Arial 1.15,
+so with `line-height: normal` everything below jumps when Anton arrives. New Anton
+text needs a fixed `line-height`. `fonts.css` also gives the stand-in font matching
+proportions, but Safari ignores that. Only shows on a slow or busy device; the
+`fonts` block in `safety-and-sharing.js` delays the fonts to force it.
+
 **Form controls don't inherit fonts.** List rows and chips are buttons, and were
 Arial for months. `button, input { font-family: inherit }` covers it.
 
@@ -504,7 +510,7 @@ overlays on top. Different models — port ideas, not code.
 | Poster art (`f_poster.png`) | 236 / 236 |
 | Flesh-front thumbs (`ft.jpg`) | 236 / 236 |
 | Color photos | 313 catalogued colors have none yet, 238 of them in #3–46 |
-| Tests | 346 checks, 8 suites |
+| Tests | 351 checks, 8 suites |
 
 The owner is sourcing the remaining imagery personally; **don't go hunting for
 it** (see below).

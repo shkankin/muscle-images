@@ -213,6 +213,24 @@ const E=(colors,want=[],o={})=>({owned:colors.length>0,colors,want:want.length>0
   ok('and it saves as a picture',fs.statSync(await d2.path()).size>40000&&/\.jpg$/.test(d2.suggestedFilename()));
   ok('share: no script errors',errs.length===0,errs.join());
  },
+ async fonts(){
+  // Fonts land after the stats are on screen. Nothing may re-wrap when they do.
+  await Promise.all([320,360,390,412,430].map(async w=>{
+    const {ctx,pg}=await open({vp:{width:w,height:900}});
+    await ctx.route(/\.woff2/,async r=>{await new Promise(x=>setTimeout(x,1000));await r.continue();});
+    await pg.addInitScript(()=>{window.__cls=0;window.__moved=[];new PerformanceObserver(l=>{for(const e of l.getEntries())
+      if(!e.hadRecentInput){window.__cls+=e.value;const x=e.sources&&e.sources[0],n=x&&x.node;
+        window.__moved.push(`${e.value.toFixed(4)} at ${Math.round(e.startTime)}ms in ${document.body.className}: ${n?(n.id||n.className||n.nodeName):'?'} y${x?Math.round(x.previousRect.y)+'>'+Math.round(x.currentRect.y):''}`);}}).observe({type:'layout-shift',buffered:true});});
+    await pg.reload({waitUntil:'domcontentloaded'});await pg.waitForSelector('.cell');
+    await pg.evaluate(()=>document.querySelector('#nav button[data-view=stats]').click());
+    const at=()=>pg.evaluate(()=>[...document.querySelectorAll('.backup,.backup b')].map(e=>{const r=e.getBoundingClientRect();return [r.top,r.height];}).flat());
+    await pg.waitForTimeout(150);const a=await at();
+    const early=await pg.evaluate(()=>document.fonts.check('700 14px "Barlow Semi Condensed"'));
+    await pg.waitForTimeout(1900);const z=await at(),cls=await pg.evaluate(()=>+window.__cls.toFixed(4));
+    ok(`${w}px: stats hold still when fonts arrive late`,!early&&cls<0.01&&a.every((v,i)=>Math.abs(v-z[i])<=2),JSON.stringify({early,cls,a,z,moved:await pg.evaluate(()=>window.__moved)}));
+    await ctx.close();
+  }));
+ },
  async deploytool(){
   const {pg}=await open();await pg.goto(U+'deploy.html');
   await pg.setInputFiles('#file',path.join(ROOT,'images/MUSCLEFigure001f_poster.png'));

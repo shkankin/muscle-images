@@ -38,3 +38,17 @@
   font-display: swap;
   src: url('../fonts/barlow-700.woff2') format('woff2');
 }
+
+/* Stand-ins used until the files above arrive, given the same height above and
+   below the line so nothing moves at the swap. Safari ignores the overrides,
+   which is why app.css also fixes line heights where it matters. */
+@font-face {
+  font-family: 'Anton Fallback';
+  src: local('Arial'), local('Roboto'), local('Helvetica Neue');
+  ascent-override: 117.6%; descent-override: 32.9%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed Fallback';
+  src: local('Arial'), local('Roboto'), local('Helvetica Neue');
+  ascent-override: 100.0%; descent-override: 20.0%; line-gap-override: 0%;
+}

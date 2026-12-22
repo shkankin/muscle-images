@@ -434,7 +434,7 @@ function renderStats(){
     +'<div class="sec">Show it off</div><div class="pair">'
     +'<button class="btn gold" id="shareBtn">Share my poster</button>'
     +'<button class="btn" id="wantShareBtn">Share want list</button></div>'
-    +'<div class="backup"><span>Your collection is saved only on this device. <b>'+backupText()+'</b></span>'
+    +'<div class="backup"><span>Saved only on this device.<b>'+backupText()+'</b></span>'
     +'<button class="btn out" id="expBtn">Back up</button></div>'
     +'<div class="sec">Collection</div><div class="cards">'
     +'<div class="card"><b>'+owned.length+'</b><span>SCULPTS</span></div>'
