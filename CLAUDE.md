@@ -393,6 +393,10 @@ saves all 236 for offline use. After replacing an `f_poster.png` by git, run
 `.webp` copies too, loaded from this origin; after changing one, run the script
 and bump the version.
 
+**`og-image.jpg`** is the link preview people see when musclemen.app is shared:
+`docs/banner.jpg` at 1200×630. Keep it a JPEG under about 300KB, since some chat
+apps skip heavier previews. Give a new one a new filename; old ones get cached.
+
 **Adding images:** drop them on `deploy.html`; anything image-shaped routes to
 `images/`. No catalog entry needed — URLs are built by convention and the
 `<img>` hides itself on a 404. Check for an existing file whose name differs
@@ -527,10 +531,7 @@ it** (see below).
    matches figures with no class at all.
 3. **No complete full-size image tier** — only the thumbnails and poster PNGs
    cover the set.
-4. **`images/og-image.png` is the pre-v2.0 look**, spells it "colour", and is what
-   people see when the site link is shared. `docs/banner.jpg` is the right shape to
-   replace it.
-5. **`MUSCLEFigure206lbt.jpg` (Light Blue) shows a dark blue figure.** And #162 has
+4. **`MUSCLEFigure206lbt.jpg` (Light Blue) shows a dark blue figure.** And #162 has
    a Salmon photo, but Salmon isn't among its catalog colors. Owner's call.
 
 ---
