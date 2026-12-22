@@ -90,9 +90,9 @@ collection, separate from Safari's.
 | | |
 |---|---|
 | Figures | **236**, all named: the 233 on the poster, plus #234–236 |
-| Figure and color combinations | **1,527** |
+| Figure and color combinations | **1,528** |
 | With a rarity class | 1,522 |
-| With a photo | 1,214 |
+| With a photo | 1,215 |
 | With a Japanese name | 145 |
 
 Gaps are left blank rather than guessed. Know something we don't?
