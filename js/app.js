@@ -5,7 +5,7 @@
 // APP_VERSION must match VERSION in sw.js — the SW cache name drives the
 // update prompt, so they are bumped together every release.
 // ════════════════════════════════════════════════════════════════════
-const APP_VERSION='3.8';
+const APP_VERSION='3.9';
 const REPO='shkankin/muscle-images';
 const RAW='https://raw.githubusercontent.com/'+REPO+'/main';
 const IMG=RAW+'/images';
@@ -696,7 +696,7 @@ function wantSheet(){
     +'#bar span{color:#bbb}'
     +'@media print{#bar{display:none}body{padding:0}}'
     +'</style></head><body>'
-    +'<div id="bar"><button onclick="window.print()">Save as PDF / Print</button>'
+    +'<div id="bar"><button type="button">Save as PDF / Print</button>'
     +'<span>or use your browser\u2019s share menu</span></div>'
     +'<header><h1>M.U.S.C.L.E. \u2014 still hunting</h1>'
     +'<p>'+rows.length+' figure'+(rows.length===1?'':'s')+' \u00b7 '+total+' color'
@@ -708,6 +708,9 @@ function wantSheet(){
   const w=window.open('','_blank');
   if(!w){ toast('Allow pop-ups to build the sheet.'); return; }
   w.document.open(); w.document.write(doc); w.document.close();
+  // Wired from here, not with an onclick: the popup inherits this page's CSP,
+  // which silently blocks inline handlers there as well.
+  w.document.querySelector('#bar button').addEventListener('click',function(){ w.print(); });
 }
 
 function openSettings(){

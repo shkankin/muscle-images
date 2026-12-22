@@ -420,6 +420,25 @@ let pass=0,fail=0;const ok=(n,c,x='')=>{c?pass++:fail++;console.log((c?'PASS ':'
     await pg.locator('#wantBtn').count()>0);
  await pg.locator('#doneS').click();await pg.waitForTimeout(300);
 
+ // v3.9: click it, don't just check it exists. The popup inherits this page's
+ // CSP, so the button shipped as an inline onclick and was dead for three
+ // releases behind the check above.
+ await pg.evaluate(()=>localStorage.setItem('muscle-collection',JSON.stringify(
+   {'001':{owned:false,colors:[],want:true,want_colors:['Purple'],notes:'',ts:1}})));
+ await pg.reload({waitUntil:'domcontentloaded'});
+ await pg.waitForSelector('.cell',{timeout:12000});await pg.waitForTimeout(600);
+ await pg.locator('#gear').click();await pg.waitForTimeout(400);
+ const [wantPg]=await Promise.all([pg.waitForEvent('popup'),pg.locator('#wantBtn').click()]);
+ await wantPg.waitForSelector('#bar button',{timeout:8000});
+ ok('want sheet lists the wanted figure',(await wantPg.locator('article').count())===1);
+ await wantPg.evaluate(()=>{window.__printed=0;window.print=()=>{window.__printed++;};});
+ await wantPg.locator('#bar button').click();await wantPg.waitForTimeout(300);
+ const printed=await wantPg.evaluate(()=>window.__printed);
+ ok('want sheet Print button actually prints',printed===1,`print() called ${printed} times`);
+ ok('want sheet carries no inline handlers',
+    await wantPg.evaluate(()=>![...document.querySelectorAll('*')].some(e=>[...e.attributes].some(x=>/^on/i.test(x.name)))));
+ await wantPg.close();
+
  ok('no JS errors',errs.length===0,errs.join(' | '));
  await b.close();console.log(`\n=== ${pass} passed, ${fail} failed ===`);process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});
