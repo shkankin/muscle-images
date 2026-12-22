@@ -1,13 +1,13 @@
 # M.U.S.C.L.E. Collector — working notes
 
-**v4.2** · [musclemen.app](https://musclemen.app) · `shkankin/muscle-images`
+**v4.3** · [musclemen.app](https://musclemen.app) · `shkankin/muscle-images`
 
 A vanilla-JS PWA for tracking a M.U.S.C.L.E. collection — the 236 figures of the
 US Mattel release of Kinnikuman's Kinkeshi. **No framework, no build step, no
 bundler.** Edit the file, it's live. Free, non-commercial, no ads.
 
 Lives at the repo root as `CLAUDE.md` and loads automatically. Last checked
-against the code at v4.2 (December 2026). **This file is the working
+against the code at v4.3 (December 2026). **This file is the working
 reference; `README.md` is the public pitch**, led by *Share my poster*. Its pictures
 are in `docs/`, captured from the app with made-up collections. Retake them when
 the look changes, and recheck its catalog numbers when the data does.
@@ -73,7 +73,8 @@ that already cost a round-trip. They are not style preferences.
    (7.7:1) and the **star size step** — not by changing the star's shape.
 
 5. **`APP_VERSION` in `js/app.js` and `VERSION` in `sw.js` must match.** The SW
-   cache name is derived from it and drives the update prompt.
+   cache name is derived from it, and a changed `sw.js` is what makes phones
+   offer the update. Forget the bump and nobody gets the release.
 
 6. **CSP is `script-src 'self'`.** No inline handlers, no `onerror=`, no
    `eval`. Image fallbacks go through the single capture-phase `error` listener
@@ -149,9 +150,9 @@ Install Playwright **outside the repo** and point `NODE_PATH` at its
 | `scroll-and-highlight.js` | 19 | default view, detail contrast, body scroll lock, return highlight |
 | `ownership-modes.js` | 25 | OWN/WANT never flips on its own, scroll restore, filters, number search |
 | `detail-stability.js` | 37 | scroll survives tab/chip/shot taps, button placement, poster legibility |
-| `safety-and-sharing.js` | 77 | import, tabs, failed saves, search, Back/Escape, hold-to-open, poster undo, desktop wall, sharing, offline, updates |
+| `safety-and-sharing.js` | 101 | import, tabs, failed saves, search, Back/Escape, hold-to-open, poster undo, desktop wall, sharing, offline, updates |
 
-**354 checks. All must pass before shipping.** Ports don't clash, so all eight
+**378 checks. All must pass before shipping.** Ports don't clash, so all eight
 can run at once — under 30 seconds on a desktop. If one fails that way, re-run
 it alone before believing it; the suites use fixed waits.
 
@@ -454,6 +455,22 @@ reopen the rest without being asked.
 
 ## Traps worth knowing
 
+**Updates (4.3, method from the MOTU Collector app).** The app asks for a new
+`sw.js` on load, each time it comes back to the foreground, and every 30 minutes.
+A new version downloads *completely* (one missing file cancels it), then **waits**.
+`offerUpdate()` shows the bar; the tap in `restartToUpdate()` sends `SKIP_WAITING`
+and the page reloads on `controllerchange`. Settings has *Check for updates*. Pages
+from 4.2 and earlier can't ask, so for them the new version still takes over by itself.
+
+- **Do not cancel pictures from the page to speed up the switch.** MOTU calls
+  `window.stop()` and clears loading `<img>`s; the browser then keeps counting
+  those as open and the switch hangs (over 10s in most plain-Edge runs, instant without).
+  Send `FINISH` instead: the old worker aborts its own downloads.
+- **Read each file fully during install.** Holding unread responses for the whole
+  list uses up the six connections HTTP/1.1 allows, and the install never ends.
+- While a version waits, two shell caches exist. Look things up in `CACHE` only,
+  never with `caches.match()`, or a page can mix files from both.
+
 **Overlay scroll.** The detail screen and sheets are `position: fixed` overlays.
 The page behind them must be locked (`lockScroll`/`unlockScroll` — pinned body
 plus a saved offset, depth-counted) or scroll chains through and restore-on-
@@ -528,7 +545,7 @@ overlays on top. Different models — port ideas, not code.
 | Poster art (`f_poster.png`) | 236 / 236 |
 | Flesh-front thumbs (`ft.jpg`) | 236 / 236 |
 | Color photos | 313 catalogued colors have none yet, 238 of them in #3–46. All have a labeled stand-in |
-| Tests | 354 checks, 8 suites |
+| Tests | 378 checks, 8 suites |
 
 The owner is sourcing the remaining imagery personally; **don't go hunting for
 it** (see below).

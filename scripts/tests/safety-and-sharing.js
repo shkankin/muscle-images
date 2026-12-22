@@ -5,12 +5,16 @@
 process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS='1';
 const { chromium } = require('playwright');
 const http=require('http'),fs=require('fs'),path=require('path');
-const ROOT=path.resolve(__dirname,'../..'),PORT=8641,U=`http://localhost:${PORT}/`;
+const ROOT=path.resolve(__dirname,'../..'),PORT=+process.env.PORT||8641,U=`http://localhost:${PORT}/`;
 const M={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.png':'image/png','.webp':'image/webp'};
-let bump='';            // set to serve sw.js as if a newer release had shipped
+// Cookies, so each block can have its own release out: bump=99.0 serves the app as
+// that version, broken=1 loses one of its files.
 const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]);if(p==='/')p='/index.html';
  fs.readFile(path.join(ROOT,p),(e,d)=>{if(e){r.writeHead(404);r.end();return;}
-  if(bump&&p==='/sw.js') d=Buffer.from(String(d).replace(/const VERSION = '[^']*'/,`const VERSION = '${bump}'`));
+  const ck=q.headers.cookie||'',bump=(ck.match(/bump=([\d.]+)/)||[])[1];
+  if(bump&&(p==='/sw.js'||p==='/js/app.js')) d=Buffer.from(String(d).replace(/(const (?:APP_)?VERSION ?= ?)'[^']*'/,`$1'${bump}'`));
+  if(/down=1/.test(ck)&&p==='/sw.js'){r.writeHead(503);r.end();return;}
+  if(/broken=1/.test(ck)&&p==='/css/fonts.css'){r.writeHead(503);r.end();return;}
   r.writeHead(200,{'Content-Type':M[path.extname(p)]||'application/octet-stream','Cache-Control':'no-store'});r.end(d);});});
 const cat=fs.readFileSync(path.join(ROOT,'figures.json'),'utf8');
 const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
@@ -43,6 +47,15 @@ const E=(colors,want=[],o={})=>({owned:colors.length>0,colors,want:want.length>0
  const toasts=pg=>pg.evaluate(()=>window.__toasts.join(' | '));
  const file=(o)=>({name:'x.json',mimeType:'application/json',buffer:Buffer.from(typeof o==='string'?o:JSON.stringify(o))});
  const until=async(f,ms=9000)=>{const t=Date.now();while(Date.now()-t<ms){if(await f()) return true;await new Promise(r=>setTimeout(r,150));}return false;};
+
+ // updates: put a release out, return to the app from the background, look at the result
+ const ship=(ctx,v,broken)=>ctx.addCookies([{name:'bump',value:v,url:U},{name:'broken',value:broken?'1':'0',url:U}]);
+ const comeBack=pg=>pg.evaluate(()=>{document.dispatchEvent(new Event('visibilitychange'));});
+ const ready=pg=>until(()=>pg.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();
+   return !!(navigator.serviceWorker.controller&&r&&r.active&&r.active.state==='activated');}));
+ const bar=pg=>pg.evaluate(()=>!!document.querySelector('.upd')).catch(()=>false);
+ const on=(pg,v)=>pg.evaluate(x=>APP_VERSION===x,v).catch(()=>false);
+ const shells=pg=>pg.evaluate(async()=>(await caches.keys()).filter(k=>/^muscle-v/.test(k)).join()).catch(()=>'');
 
  const blocks={
  async import(){
@@ -259,12 +272,81 @@ const E=(colors,want=[],o={})=>({owned:colors.length>0,colors,want:want.length>0
   await pg.evaluate(async()=>{const c=await caches.open('muscle-images');for(const r of await c.keys()) if(/json/.test(r.url)) await c.delete(r);});
   await pg.reload({waitUntil:'domcontentloaded'});await pg.waitForSelector('.cell');
   ok('and so does the built-in catalog copy',await pg.evaluate(()=>!!(figs[0].aka||figs[0].name)&&figs[0].colors.length>1));
-  await ctx.setOffline(false);bump='99.0';
-  await pg.evaluate(async()=>{await(await navigator.serviceWorker.getRegistration()).update();});
-  ok('a real update is announced',await until(async()=>/Update ready/.test(await toasts(pg)),8000));
+  await ctx.setOffline(false);await ship(ctx,'99.0');await comeBack(pg);
+  ok('an update is offered after being offline',await until(()=>bar(pg),8000));
+  await pg.locator('#updGo').click();
+  ok('and one tap installs it',await until(()=>on(pg,'99.0'),9000));
   ok('pictures survive a new release',(await kept())===236,await kept());
-  ok('the old shell does not',await pg.evaluate(async()=>(await caches.keys()).filter(k=>/^muscle-v/.test(k)).join()==='muscle-v99.0'),
-     await pg.evaluate(async()=>(await caches.keys()).join()));
+  ok('the old shell does not',(await shells(pg))==='muscle-v99.0',await shells(pg));
+ },
+ async updates(){
+  const mine={'005':E(['Flesh','Red'])},{ctx,pg,errs}=await open({sw:true,seed:mine});await ready(pg);
+  const now=await pg.evaluate(()=>APP_VERSION);
+  ok('a first visit shows no update bar',!await bar(pg));
+  await pg.locator('#gear').click();await pg.locator('#updBtn').click();
+  ok('asking when there is nothing new says so',await until(async()=>/latest version/.test(await toasts(pg)),5000),await toasts(pg));
+  ok('and the button is ready to use again',await pg.locator('#updBtn').textContent()==='Check for updates'&&await pg.locator('#updBtn').isEnabled());
+  await ctx.addCookies([{name:'down',value:'1',url:U}]);await pg.locator('#updBtn').click();
+  ok('a check that fails says why',await until(async()=>/Are you online/.test(await toasts(pg)),5000),await toasts(pg));
+  await ctx.addCookies([{name:'down',value:'0',url:U}]);await pg.locator('#doneS').click();await pg.waitForTimeout(400);
+
+  // a release with a file missing must change nothing
+  await ship(ctx,'98.0',true);await comeBack(pg);await pg.waitForTimeout(1500);
+  ok('a release that did not fully download is not offered',!await bar(pg)&&(await shells(pg))==='muscle-v'+now,await shells(pg));
+  await ctx.setOffline(true);await pg.reload({waitUntil:'domcontentloaded'});await pg.waitForSelector('.cell');
+  ok('and the working version still starts offline',await on(pg,now));
+  await ctx.setOffline(false);await ready(pg);
+
+  await ship(ctx,'99.0');await comeBack(pg);
+  ok('coming back to the app finds a new version',await until(()=>bar(pg),8000));
+  ok('which waits: the page and its files stay on one version',await on(pg,now)&&(await shells(pg)).includes('muscle-v'+now),await shells(pg));
+  await pg.waitForTimeout(4500);
+  ok('the bar stays until it is answered',await bar(pg));
+  const box=await pg.evaluate(()=>{const r=q=>document.querySelector(q).getBoundingClientRect(),u=r('.upd');toast('x');const t=r('#toast');
+    return {clear:u.bottom<=r('#nav').top&&u.left>=0&&u.right<=innerWidth&&t.bottom<=u.top,tall:Math.min(r('#updGo').height,r('#updLater').height),pill:getComputedStyle(document.querySelector('.progress')).display};});
+  ok('clear of the tabs, the messages and the count',box.clear&&box.pill==='none',JSON.stringify(box));
+  ok('with buttons big enough to tap',box.tall>=44,box.tall);
+  await pg.evaluate(()=>openDetail('005'));await pg.waitForTimeout(400);
+  ok('it never covers a figure',await pg.evaluate(()=>{const r=document.querySelector('.upd').getBoundingClientRect();return !document.elementFromPoint(r.left+r.width/2,r.top+r.height/2).closest('.upd');}));
+  await pg.locator('#dback').click();await pg.waitForTimeout(300);
+  await pg.locator('#updLater').click();
+  ok('Later puts it away',!await bar(pg)&&await on(pg,now));
+  await pg.reload({waitUntil:'domcontentloaded'});await pg.waitForSelector('.cell');
+  ok('and it is offered again next time',await until(()=>bar(pg),5000)&&await on(pg,now));
+  await pg.locator('#gear').click();
+  ok('settings offers the restart too',await pg.locator('#updBtn').textContent()==='Restart to update');
+  await pg.locator('#updBtn').click();
+  ok('restarting opens the new version',await until(()=>on(pg,'99.0'),9000));
+  await pg.waitForSelector('.cell');await pg.waitForTimeout(600);
+  ok('with the bar gone and only its own files kept',!await bar(pg)&&(await shells(pg))==='muscle-v99.0',await shells(pg));
+  ok('and the collection untouched',JSON.stringify((await store(pg))['005'].colors)==='["Flesh","Red"]'&&!errs.length,errs.join());
+ },
+ // the new version can't take over while a download is open; the tap must not look dead
+ async stuckdownload(){
+  const {ctx,pg}=await open({sw:true});await ready(pg);
+  await ship(ctx,'99.0');await comeBack(pg);await until(()=>bar(pg),8000);
+  let asked=false;await ctx.route(/slow-picture/,async r=>{asked=true;await new Promise(x=>setTimeout(x,8500));await r.abort().catch(()=>{});});
+  await pg.evaluate(()=>{new Image().src=IMG+'/slow-picture.jpg';});await until(()=>asked,4000);
+  await pg.locator('#updGo').click();
+  ok('a download in progress does not hold up the restart',asked&&await until(()=>on(pg,'99.0'),5000));
+  // a page being opened can't be cut short, so that one has to be waited for
+  const two=await open({sw:true});await ready(two.pg);
+  await ship(two.ctx,'99.0');await comeBack(two.pg);await until(()=>bar(two.pg),8000);
+  let opening=false;await two.ctx.route(/deploy\.html/,async r=>{opening=true;await new Promise(x=>setTimeout(x,8500));await r.continue().catch(()=>{});});
+  const p2=await two.ctx.newPage();p2.goto(U+'deploy.html').catch(()=>{});await until(()=>opening,4000);
+  await two.pg.locator('#updGo').click();
+  ok('the tap answers right away',/Updating/.test(await two.pg.locator('#updGo').textContent()));
+  ok('a switch that takes a while is explained',opening&&await until(()=>two.pg.evaluate(()=>/Finishing a download/.test(document.getElementById('upd').textContent)).catch(()=>false),7500));
+  ok('and it restarts by itself afterwards',await until(()=>on(two.pg,'99.0'),9000));
+ },
+ // 4.2 and earlier have no bar and can't ask a waiting version to take over
+ async fromold(){
+  const {ctx,pg}=await open({sw:true});await ready(pg);
+  await pg.evaluate(()=>caches.open('muscle-v4.2'));await ship(ctx,'99.0');await comeBack(pg);
+  // nobody taps anything: it switches by itself, at the latest once the app is reopened
+  let p=pg;const moved=async()=>(await shells(p))==='muscle-v99.0';
+  if(!await until(moved,5000)){await pg.close();p=await ctx.newPage();await p.goto(U,{waitUntil:'domcontentloaded'});await until(moved,9000);}
+  ok('a version from before the bar still gets updated',await until(moved,3000),await shells(p));
  }};
  const only=process.argv[2];
  await Promise.all(Object.keys(blocks).filter(k=>!only||k===only).map(k=>blocks[k]().catch(e=>ok(k+' ran to the end',false,e.message.slice(0,300)))));

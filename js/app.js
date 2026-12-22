@@ -5,7 +5,9 @@
 // APP_VERSION must match VERSION in sw.js — the SW cache name drives the
 // update prompt, so they are bumped together every release.
 // ════════════════════════════════════════════════════════════════════
-const APP_VERSION='4.2';
+const APP_VERSION='4.3';
+const UPD_ASK='Check for updates',UPD_GO='Restart to update';
+let updReady=false,restarting=false;     // see ── updates ──
 const REPO='shkankin/muscle-images';
 const RAW='https://raw.githubusercontent.com/'+REPO+'/main';
 const IMG=RAW+'/images';
@@ -852,6 +854,7 @@ function openSettings(){
     +'<button class="btn want" id="wantShareBtn">Share want list as text</button>'
     +'<button class="btn want" id="wantBtn">Want list \u2192 printable sheet</button>'
     +'<div class="fld">Catalog</div><button class="btn" id="reloadBtn">Reload catalog and pictures</button>'
+    +'<button class="btn" id="updBtn">'+(updReady?UPD_GO:UPD_ASK)+'</button>'
     // Coffee lives with the links now — it is a destination like the rest, and a
     // lone solid yellow button below them read as a second "Done".
     +'<div class="fld">Links</div><div class="lnks">'
@@ -1164,6 +1167,9 @@ document.addEventListener('click',function(e){
   if(e.target.closest('#impBtn')){$('impFile').click();return;}
   const im=e.target.closest('[data-imp]');
   if(im){finishImport(im.dataset.imp==='merge'?mergeColl(coll,pending):pending);return;}
+  if(e.target.closest('#updGo')){restartToUpdate();return;}
+  if(e.target.closest('#updLater')){showUpdate('');return;}
+  if(e.target.closest('#updBtn')){if(updReady) restartToUpdate(); else checkForUpdate();return;}
   if(e.target.closest('#reloadBtn')){
     if(!navigator.onLine){toast('You are offline \u2014 keeping the saved copy.',2600);return;}
     // Drops the saved pictures too: they are kept for a day before the app looks
@@ -1253,7 +1259,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden) ref
 // that once before giving up — GitHub Pages is case-sensitive.
 document.addEventListener('error',function(e){
   const t=e.target;
-  if(!t||t.tagName!=='IMG'||!t.dataset.fallback) return;
+  if(!t||t.tagName!=='IMG'||!t.dataset.fallback||restarting) return;
   if(!t.dataset.upper&&/\.jpg$/i.test(t.src)&&t.src.indexOf('.JPG')<0){
     t.dataset.upper='1'; t.src=t.src.replace(/\.jpg$/i,'.JPG'); return;
   }
@@ -1288,13 +1294,75 @@ document.addEventListener('load',function(e){
   t.alt=t.alt.replace(/ \(simulated color\)$/,'')+(sim?' (simulated color)':'');
 },true);
 
+// ── updates ───────────────────────────────────────────────────────
+// Brought over from the MOTU Collector app. A new version waits until the bar is
+// tapped; nothing else restarts the app, because a file picker or the share
+// screen also hides the page and a restart there would lose your place.
+function showUpdate(text,busy){
+  document.body.classList.toggle('updon',!!text);
+  $('upd').innerHTML=text?'<div class="upd"><button id="updGo"'+(busy?' disabled':'')+'>'+text+'</button>'
+    +(busy?'':'<button id="updLater">Later</button>')+'</div>':'';
+}
+function offerUpdate(){
+  if(restarting) return;
+  updReady=true;showUpdate('Update ready \u2014 tap to restart');
+  if($('updBtn')) $('updBtn').textContent=UPD_GO;
+}
+async function restartToUpdate(){
+  if(restarting) return;
+  if(saveColl.failed&&!restartToUpdate.warned){
+    restartToUpdate.warned=true;
+    toast('Your latest changes could not be saved here. Export your collection before you restart.',5000);return;
+  }
+  restarting=true;showUpdate('Updating\u2026',true);
+  if($('updBtn')){$('updBtn').disabled=true;$('updBtn').textContent='Updating\u2026';}
+  const reg=await navigator.serviceWorker.getRegistration().catch(function(){});
+  if(!reg||!reg.waiting){location.reload();return;}
+  navigator.serviceWorker.addEventListener('controllerchange',function(){location.reload();},{once:true});
+  // The new version can't take over while the old one has a download open, so ask
+  // the old one to end them. Never window.stop() or clear an <img> here: that is
+  // what makes the switch hang (see sw.js).
+  if(navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:'FINISH'});
+  reg.waiting.postMessage({type:'SKIP_WAITING'});
+  setTimeout(function(){
+    const t='Finishing a download. It will restart by itself.';
+    showUpdate(t,true);if($('updBtn')) $('updBtn').textContent=t;
+  },6000);
+}
+async function checkForUpdate(){
+  const b=$('updBtn'),sw=navigator.serviceWorker;
+  const reg=sw&&await sw.getRegistration().catch(function(){});
+  if(!reg){toast('Reload the page to get the newest version.',3200);return;}
+  b.disabled=true;b.textContent='Checking\u2026';
+  try{
+    await reg.update();
+    if(reg.installing) toast('New version found. Downloading it now.',3200);
+    else if(!reg.waiting) toast('You have the latest version. A new release can take about 10 minutes to show up.',4000);
+  }catch(e){toast('Could not check for updates. Are you online?',3200);}
+  b.disabled=false;b.textContent=updReady?UPD_GO:UPD_ASK;
+}
+
 // ── service worker ────────────────────────────────────────────────
 if('serviceWorker' in navigator){
   window.addEventListener('load',function(){
-    navigator.serviceWorker.register('sw.js').catch(function(){});
+    // 'none': never let the browser's own cache answer for sw.js.
+    navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(function(reg){
+      const offer=function(){if(reg.waiting&&navigator.serviceWorker.controller) offerUpdate();};
+      offer();
+      reg.addEventListener('updatefound',function(){
+        const w=reg.installing;
+        if(w) w.addEventListener('statechange',function(){if(w.state==='installed') offer();});
+      });
+      // Browsers only look for a new version when a page LOADS. An installed app
+      // brought back from the background just resumes, so it has to ask.
+      const look=function(){if(!document.hidden) reg.update().catch(function(){});};
+      document.addEventListener('visibilitychange',look);
+      setInterval(look,30*60*1000);
+    }).catch(function(){});
   });
+  // Another window already switched over: this one is still the old version.
   navigator.serviceWorker.addEventListener('message',function(e){
-    if(e.data&&e.data.type==='UPDATE_AVAILABLE') toast('Update ready \u2014 reopen to apply',4000);
+    if(e.data&&e.data.type==='UPDATE_AVAILABLE'&&e.data.version!==APP_VERSION) offerUpdate();
   });
   // Save the whole sheet for offline use: about 1.5MB, once, after things have
   // settled. "Works offline" used to mean "whatever you had already scrolled
@@ -1307,7 +1375,7 @@ async function savePictures(){
   try{
     const cache=await caches.open('muscle-images'),todo=[];
     for(let i=0;i<figs.length;i++) if(!await cache.match(thumb(figs[i].id))) todo.push(thumb(figs[i].id));
-    const next=async function(){while(todo.length){try{await fetch(todo.shift());}catch(e){return;}}};
+    const next=async function(){while(todo.length&&!restarting){try{await fetch(todo.shift());}catch(e){return;}}};
     await Promise.all([next(),next(),next()]);
   }catch(e){}
 }

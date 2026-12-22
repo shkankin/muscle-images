@@ -510,3 +510,18 @@
            padding: 10px 18px; border-radius: 22px; font-weight: 600; font-size: 14px; text-align: center;
            width: max-content; max-width: calc(100vw - 32px); opacity: 0; pointer-events: none; transition: opacity .2s; }
   .toast.on { opacity: 1; }
+
+  /* A new version is ready. Above the tabs, below a figure or a sheet, so it
+     never sits on top of what you are doing. Takes the poster pill's place. */
+  .upd { position: fixed; left: 50%; transform: translateX(-50%); z-index: 55;
+         bottom: calc(var(--bar-h) + var(--safe-b) + 10px); width: min(calc(100% - 24px), 440px);
+         display: flex; align-items: center; background: var(--star-full); color: #1A1206;
+         border-radius: 14px; box-shadow: 0 6px 22px rgba(0,0,0,.5); }
+  .upd button { min-height: 48px; border: 0; background: none; color: inherit; cursor: pointer;
+                font: 700 15px/20px var(--font); padding: 8px 14px; border-radius: 14px; }
+  #updGo { flex: 1; text-align: left; }
+  #updGo:disabled { cursor: default; }
+  #updLater { flex: none; text-decoration: underline; text-underline-offset: 3px; }
+  body.updon .progress { display: none; }
+  body.updon .toast { bottom: calc(var(--bar-h) + var(--safe-b) + 70px); }
+  body.updon:not(.v-poster) .wrap { padding-bottom: 70px; }

@@ -7,10 +7,12 @@
 //     includes index.html, so the page and its script are always one version
 //   • figure pictures (raw.githubusercontent) → cache-first, rechecked daily
 //   • the catalog → network-first, saved copy after 2.5s or offline
-// A new worker signals clients (UPDATE_AVAILABLE) so the app can refresh.
+// A new version downloads completely, then WAITS. The app shows a bar, and the
+// tap on it (SKIP_WAITING) is what switches over; closing every window does too.
+// Same method as the MOTU Collector app.
 // ════════════════════════════════════════════════════════════════════
 
-const VERSION = '4.2';
+const VERSION = '4.3';
 const CACHE = `muscle-v${VERSION}`;
 // Pictures outlive releases on purpose. This cache used to carry the version in
 // its name too, so every update threw away every picture on the phone.
@@ -40,13 +42,23 @@ const CORE = [
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
+    // All or nothing. A miss used to be skipped and the old copy then deleted, so
+    // one dropped request could leave an app that would not start offline. Now a
+    // failure keeps the working version and the browser tries again later.
+    // Each file is read to the end as it arrives: six unread ones use up every
+    // connection an HTTP/1.1 network allows, and the rest would wait forever.
+    const got = await Promise.all(CORE.map(async url => {
+      const res = await fetch(url, { cache: 'reload' });
+      if (!res.ok) throw new Error(`install: ${url} ${res.status}`);
+      const type = res.headers.get('Content-Type') || '';
+      return [url, new Response(await res.blob(), { headers: { 'Content-Type': type } })];
+    }));
+    // Pages up to 4.2 have no bar and can't ask, so for them it still takes over
+    // by itself, as it always did.
+    const cannotAsk = (await caches.keys()).some(k => /^muscle-v([0-3]\.|4\.[0-2]$)/.test(k));
     const cache = await caches.open(CACHE);
-    // addAll is atomic; if one asset 404s the whole install fails, so add
-    // them individually and tolerate the odd miss (e.g. an icon not yet built).
-    await Promise.all(CORE.map(url =>
-      cache.add(new Request(url, { cache: 'reload' })).catch(() => {})
-    ));
-    self.skipWaiting();
+    await Promise.all(got.map(([url, res]) => cache.put(url, res)));
+    if (cannotAsk) self.skipWaiting();
   })());
 });
 
@@ -65,13 +77,18 @@ self.addEventListener('activate', event => {
   })());
 });
 
+// Every download this version has going. A waiting version can't take over until
+// they end, so a tap on the update bar ends them (FINISH, below). It has to be done
+// from in here: when the PAGE drops its pictures instead, the browser goes on
+// counting them as open and the switch can hang for a minute or more.
+let downloads = new AbortController();
 const isRaw = url => url.hostname === 'raw.githubusercontent.com';
 
 // Fetched with CORS rather than as the opaque response an <img> would get.
 // Browsers charge several MB of quota for each opaque entry, however small, and
 // a canvas can't use one. The timestamp is ours; the Date header isn't readable.
 async function fetchPicture(cache, url) {
-  const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+  const res = await fetch(url, { mode: 'cors', credentials: 'omit', signal: downloads.signal });
   if (!res.ok) return res;
   const headers = { 'Content-Type': res.headers.get('Content-Type') || '', 'X-Cached-At': String(Date.now()) };
   const copy = new Response(await res.blob(), { headers });
@@ -97,7 +114,7 @@ async function trim(cache) {
 }
 async function catalog(request) {
   const cache = await caches.open(IMAGES);
-  const net = fetch(request.url, { mode: 'cors', credentials: 'omit', cache: 'no-cache' }).then(async res => {
+  const net = fetch(request.url, { mode: 'cors', credentials: 'omit', cache: 'no-cache', signal: downloads.signal }).then(async res => {
     if (!res.ok) throw new Error('http');
     await cache.put(request.url, res.clone());
     return res;
@@ -107,11 +124,13 @@ async function catalog(request) {
   return Promise.race([net.catch(() => hit), new Promise(r => setTimeout(() => r(hit), 2500))]);
 }
 
+// Only ever this version's own cache: while a new version waits, both are there.
+const saved = async request => (await caches.open(CACHE)).match(request);
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
+  const cached = await saved(request);
   if (cached) return cached;
   try {
-    const res = await fetch(request);
+    const res = await fetch(request, { signal: downloads.signal });
     if (res && res.ok && new URL(request.url).origin === self.location.origin) {
       const cache = await caches.open(CACHE);
       cache.put(request, res.clone()).catch(() => {});
@@ -133,11 +152,11 @@ self.addEventListener('fetch', event => {
     const root = new URL('./', self.location).pathname;
     const shell = url.pathname === root || url.pathname === root + 'index.html';
     event.respondWith((async () => {
-      const saved = await caches.match('index.html');
-      if (shell && saved) return saved;
+      const page = await saved('index.html');
+      if (shell && page) return page;
       try { return await fetch(request); }
       catch {
-        return saved || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+        return page || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
       }
     })());
     return;
@@ -150,7 +169,8 @@ self.addEventListener('fetch', event => {
   if (url.origin === self.location.origin) { event.respondWith(cacheFirst(request)); return; }
 });
 
-// Allow the page to trigger an immediate activation after an update.
+// The update bar was tapped.
 self.addEventListener('message', event => {
+  if (event.data?.type === 'FINISH') { downloads.abort(); downloads = new AbortController(); }
   if (event.data === 'SKIP_WAITING' || event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
