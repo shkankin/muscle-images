@@ -2142,6 +2142,10 @@
   ],
   "img": {},
   "cls": {
+   "Flesh": "C",
+   "Red": "C",
+   "Salmon": "C",
+   "Light Blue": "C",
    "Neon Orange": "B",
    "Dark Blue": "A"
   },
@@ -4901,6 +4905,7 @@
   ],
   "img": {},
   "cls": {
+   "Salmon": "C",
    "Light Blue": "B",
    "Neon Orange": "C",
    "Green": "C",

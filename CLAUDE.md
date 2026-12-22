@@ -524,7 +524,7 @@ overlays on top. Different models — port ideas, not code.
 | Figures catalogued | 236 / 236 named |
 | US release names (`aka`) | 26 / 236 |
 | Japanese names | 145 / 236 |
-| Class data (A/B/C) | 1,522 / 1,527 figure-color pairs |
+| Class data (A/B/C) | 1,527 / 1,527 figure-color pairs |
 | Poster art (`f_poster.png`) | 236 / 236 |
 | Flesh-front thumbs (`ft.jpg`) | 236 / 236 |
 | Color photos | 313 catalogued colors have none yet, 238 of them in #3–46. All have a labeled stand-in |
@@ -538,12 +538,9 @@ it** (see below).
 1. **Japanese names: 145 of 236.** The rest were left blank rather than guessed —
    a transliterated guess isn't the character's real name. The editor has a
    *No JP name* filter.
-2. **Class data missing for five pairs:** #071 Flesh, Red, Salmon and Light Blue;
-   #162 Salmon. The editor's *No class set* filter won't show them — it only
-   matches figures with no class at all.
-3. **No complete full-size image tier** — only the thumbnails and poster PNGs
+2. **No complete full-size image tier** — only the thumbnails and poster PNGs
    cover the set.
-4. **`MUSCLEFigure206lb.jpg` is mislabeled:** it shows the dark blue figure. #206 was
+3. **`MUSCLEFigure206lb.jpg` is mislabeled:** it shows the dark blue figure. #206 was
    never made in Light Blue (owner, December 2026). Nothing loads the file.
 
 ---
